@@ -123,6 +123,15 @@ public final class NpcWarnings {
                 || jobs.patrolSubTypes().stream().anyMatch(subType -> subType.routeId().isBlank()));
     }
 
+    // Patrol and farming wait for a fight to end, so a never-dropped unreachable enemy stops the job for good.
+    public static boolean jobFreezesOnUnreachableTarget(NpcJobSettings jobs, boolean meleeEnabled,
+                                                        boolean rangedEnabled, NpcCombatMode combatMode,
+                                                        int unreachableGiveUpSeconds) {
+        boolean jobPausesForFights = jobs.jobType() == NpcJobType.PATROL || jobs.jobType() == NpcJobType.FARMING;
+        return jobPausesForFights && (meleeEnabled || rangedEnabled) && combatMode == NpcCombatMode.SIMPLE
+                && unreachableGiveUpSeconds <= 0;
+    }
+
     // A bodyguard with neither attack on: it follows, but can never defend anyone.
     public static boolean bodyguardWithoutAttack(NpcJobSettings jobs, boolean meleeEnabled, boolean rangedEnabled) {
         return jobs.jobType() == NpcJobType.BODYGUARD && !meleeEnabled && !rangedEnabled;
@@ -245,6 +254,12 @@ public final class NpcWarnings {
             out.add(new NpcWarning(NpcWarning.Id.JOB_PATROL_NO_ROUTE, NpcWarning.Severity.WARNING,
                     "Patrol job without a route — add a patrol variant and pick a route for it, or the NPC "
                             + "just stands still."));
+        }
+        if (jobFreezesOnUnreachableTarget(npc.jobs(), npc.combat().melee().enabled(), npc.combat().ranged().enabled(),
+                npc.combat().combatMode(), npc.combat().unreachableGiveUpSeconds())) {
+            out.add(new NpcWarning(NpcWarning.Id.JOB_FREEZES_ON_UNREACHABLE_TARGET, NpcWarning.Severity.WARNING,
+                    "Job with Unreachable give-up off — an enemy it can't reach (in a cave, behind a wall) "
+                            + "stops its job for good. Set Unreachable (s) in the Combat tab."));
         }
         if (bodyguardWithoutAttack(npc.jobs(), npc.combat().melee().enabled(),
                 npc.combat().ranged().enabled())) {

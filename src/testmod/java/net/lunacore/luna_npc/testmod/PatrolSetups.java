@@ -3,10 +3,17 @@ package net.lunacore.luna_npc.testmod;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import net.lunacore.luna_npc.api.LunaNpcApi;
+import net.lunacore.luna_npc.api.NpcCombatSettings;
 import net.lunacore.luna_npc.api.NpcDefinition;
 import net.lunacore.luna_npc.api.NpcJobSettings;
 import net.lunacore.luna_npc.api.NpcPatrolMode;
@@ -22,6 +29,7 @@ import net.lunacore.luna_npc.api.RouteRegistry;
 final class PatrolSetups {
 
     static final String ROUTE_PREFIX = "Test Route ";
+    static final String SEALED_ENEMY_TAG = "lunatest_sealed_enemy";
     private static final int SIDE = 12;
 
     private PatrolSetups() {
@@ -58,6 +66,42 @@ final class PatrolSetups {
         }
         source.sendSuccess(() -> Component.literal("§aPatrol test set up. §7/lunatest clear removes it."), false);
         return variants.size();
+    }
+
+    // /lunatest patrolblocked: default-combat patrol NPCs, one with the unreachable give-up off, over a sealed enemy.
+    static int setUpBlocked(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        TestNpcs.Layout layout = TestNpcs.Layout.of(source);
+        String route = upsertRoute(level, layout, ROUTE_PREFIX + "Blocked", 2, NpcRouteSpeed.WALK);
+        NpcJobSettings patrol = NpcJobSettings.patrol(
+                new NpcPatrolSubType(100, route, NpcPatrolMode.LOOP, NpcPatrolSpeed.ROUTE));
+        NpcDefinition dropsTarget = TestNpcs.define(source.getServer(), "TestPatrolStuck");
+        dropsTarget.setCombat(NpcCombatSettings.defaults());
+        dropsTarget.setJobs(patrol);
+        TestNpcs.spawn(level, dropsTarget, layout.ground(level, 10, -8));
+        TestNpcs.report(source, dropsTarget, "default combat: locks onto the sealed villager, drops it after "
+                + NpcCombatSettings.defaults().unreachableGiveUpSeconds() + " s and patrols.");
+        NpcDefinition keepsTarget = TestNpcs.define(source.getServer(), "TestPatrolNoDrop");
+        keepsTarget.setCombat(NpcCombatSettings.defaults().withUnreachableGiveUpSeconds(0));
+        keepsTarget.setJobs(patrol);
+        TestNpcs.spawn(level, keepsTarget, layout.ground(level, 6, -8));
+        TestNpcs.report(source, keepsTarget, "unreachable give-up off: stays locked on the villager for good.");
+        sealEnemyUnderground(level, layout.ground(level, 10, 8).below(4));
+        source.sendSuccess(() -> Component.literal("§aBlocked patrol test set up. §7/lunatest clear removes it."), false);
+        return 2;
+    }
+
+    private static void sealEnemyUnderground(ServerLevel level, BlockPos feet) {
+        BlockPos.betweenClosed(feet.offset(-1, -1, -1), feet.offset(1, 2, 1))
+                .forEach(pos -> level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState()));
+        level.setBlockAndUpdate(feet, Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(feet.above(), Blocks.AIR.defaultBlockState());
+        Villager villager = EntityTypes.VILLAGER.create(level, EntitySpawnReason.COMMAND);
+        villager.snapTo(Vec3.atBottomCenterOf(feet));
+        villager.setNoAi(true);
+        villager.setPersistenceRequired();
+        villager.addTag(SEALED_ENEMY_TAG);
+        level.addFreshEntity(villager);
     }
 
     // A SIDE x SIDE square on the ground, starting `side` blocks to the right of the source.
