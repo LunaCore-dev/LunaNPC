@@ -13,7 +13,8 @@ import net.lunacore.luna_npc.npc.NpcValidation;
 // NPC keeps in ranged mode (retreating when the target is closer, closing in for the kill when
 // it dives under half of it), the aggro range, whether a clear line of sight is required before
 // the NPC will attack (and it repositions to get one), and the give-up timeout — how many
-// seconds a target may sit in range unhurt before the NPC stops chasing it (0 = never gives up).
+// seconds a target may sit in range unhurt before the NPC stops chasing it (0 = never gives up), and
+// how long it may fail to reach a target before dropping it (0 = never).
 // friendlyFire is this NPC's own vote on whether members of its own faction may fight it (and it
 // them); the alliance-wide rule can override it (see NpcAlliance / NpcAllianceManager).
 // difficultyScaling lets the world difficulty auto-adjust the dealt damage (vanilla mob behaviour:
@@ -21,6 +22,7 @@ import net.lunacore.luna_npc.npc.NpcValidation;
 public record NpcCombatSettings(NpcAttackSettings melee, NpcAttackSettings ranged,
                                 NpcProjectileSettings projectile, float distancePreference,
                                 float aggroRange, boolean requireLineOfSight, int giveUpSeconds,
+                                int unreachableGiveUpSeconds,
                                 boolean friendlyFire, boolean difficultyScaling, NpcRangeSwitch rangeSwitch,
                                 NpcCombatMode combatMode, NpcAdvancedCombat advanced) {
 
@@ -39,6 +41,8 @@ public record NpcCombatSettings(NpcAttackSettings melee, NpcAttackSettings range
                     .forGetter(NpcCombatSettings::requireLineOfSight),
             Codec.INT.optionalFieldOf("give_up_seconds", NpcDefaults.GIVE_UP_SECONDS)
                     .forGetter(NpcCombatSettings::giveUpSeconds),
+            Codec.INT.optionalFieldOf("unreachable_give_up_seconds", NpcDefaults.UNREACHABLE_GIVE_UP_SECONDS)
+                    .forGetter(NpcCombatSettings::unreachableGiveUpSeconds),
             Codec.BOOL.optionalFieldOf("friendly_fire", NpcDefaults.FRIENDLY_FIRE)
                     .forGetter(NpcCombatSettings::friendlyFire),
             Codec.BOOL.optionalFieldOf("difficulty_scaling", NpcDefaults.DIFFICULTY_SCALING)
@@ -62,6 +66,7 @@ public record NpcCombatSettings(NpcAttackSettings melee, NpcAttackSettings range
                 ByteBufCodecs.FLOAT.encode(buffer, settings.aggroRange());
                 ByteBufCodecs.BOOL.encode(buffer, settings.requireLineOfSight());
                 ByteBufCodecs.VAR_INT.encode(buffer, settings.giveUpSeconds());
+                ByteBufCodecs.VAR_INT.encode(buffer, settings.unreachableGiveUpSeconds());
                 ByteBufCodecs.BOOL.encode(buffer, settings.friendlyFire());
                 ByteBufCodecs.BOOL.encode(buffer, settings.difficultyScaling());
                 NpcRangeSwitch.STREAM_CODEC.encode(buffer, settings.rangeSwitch());
@@ -76,6 +81,7 @@ public record NpcCombatSettings(NpcAttackSettings melee, NpcAttackSettings range
                     ByteBufCodecs.FLOAT.decode(buffer),
                     ByteBufCodecs.BOOL.decode(buffer),
                     ByteBufCodecs.VAR_INT.decode(buffer),
+                    ByteBufCodecs.VAR_INT.decode(buffer),
                     ByteBufCodecs.BOOL.decode(buffer),
                     ByteBufCodecs.BOOL.decode(buffer),
                     NpcRangeSwitch.STREAM_CODEC.decode(buffer),
@@ -85,7 +91,8 @@ public record NpcCombatSettings(NpcAttackSettings melee, NpcAttackSettings range
     public static NpcCombatSettings defaults() {
         return new NpcCombatSettings(NpcAttackSettings.defaultMelee(), NpcAttackSettings.defaultRanged(),
                 NpcProjectileSettings.defaults(), NpcDefaults.DISTANCE_PREFERENCE, NpcDefaults.AGGRO_RANGE,
-                NpcDefaults.REQUIRE_LINE_OF_SIGHT, NpcDefaults.GIVE_UP_SECONDS, NpcDefaults.FRIENDLY_FIRE,
+                NpcDefaults.REQUIRE_LINE_OF_SIGHT, NpcDefaults.GIVE_UP_SECONDS,
+                NpcDefaults.UNREACHABLE_GIVE_UP_SECONDS, NpcDefaults.FRIENDLY_FIRE,
                 NpcDefaults.DIFFICULTY_SCALING, NpcRangeSwitch.defaults(), NpcCombatMode.SIMPLE,
                 NpcAdvancedCombat.defaults());
     }
@@ -93,74 +100,80 @@ public record NpcCombatSettings(NpcAttackSettings melee, NpcAttackSettings range
     // Developer convenience: each returns a new record with a single field swapped, immutability kept.
     public NpcCombatSettings withMelee(NpcAttackSettings melee) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withRanged(NpcAttackSettings ranged) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withProjectile(NpcProjectileSettings projectile) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withAggroRange(float aggroRange) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withDistancePreference(float distancePreference) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withGiveUpSeconds(int giveUpSeconds) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
+    }
+
+    public NpcCombatSettings withUnreachableGiveUpSeconds(int unreachableGiveUpSeconds) {
+        return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withRequireLineOfSight(boolean requireLineOfSight) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withFriendlyFire(boolean friendlyFire) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withDifficultyScaling(boolean difficultyScaling) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withRangeSwitch(NpcRangeSwitch rangeSwitch) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withCombatMode(NpcCombatMode combatMode) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     public NpcCombatSettings withAdvanced(NpcAdvancedCombat advanced) {
         return new NpcCombatSettings(melee, ranged, projectile, distancePreference, aggroRange,
-                requireLineOfSight, giveUpSeconds, friendlyFire, difficultyScaling, rangeSwitch,
-                combatMode, advanced);
+                requireLineOfSight, giveUpSeconds, unreachableGiveUpSeconds, friendlyFire, difficultyScaling,
+                rangeSwitch, combatMode, advanced);
     }
 
     // A melee build: the given weapon damage at default reach, everything else left at defaults.
@@ -182,6 +195,7 @@ public record NpcCombatSettings(NpcAttackSettings melee, NpcAttackSettings range
                 && distancePreference >= 0.0F && distancePreference <= NpcValidation.MAX_DISTANCE_PREFERENCE
                 && aggroRange >= 0.0F && aggroRange <= NpcValidation.MAX_AGGRO_RANGE
                 && giveUpSeconds >= 0 && giveUpSeconds <= NpcValidation.MAX_GIVE_UP_SECONDS
+                && unreachableGiveUpSeconds >= 0 && unreachableGiveUpSeconds <= NpcValidation.MAX_GIVE_UP_SECONDS
                 && rangeSwitch.isValid()
                 && combatMode != null && advanced.isValid();
     }

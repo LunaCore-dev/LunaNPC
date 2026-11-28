@@ -36,6 +36,7 @@ public final class LunaNpcTestMod implements ModInitializer {
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.literal("bodyguard").executes(context -> run(context.getSource(), BodyguardSetups::setUp)))
                         .then(Commands.literal("patrol").executes(context -> run(context.getSource(), PatrolSetups::setUp)))
+                        .then(Commands.literal("patrolblocked").executes(context -> run(context.getSource(), PatrolSetups::setUpBlocked)))
                         .then(Commands.literal("access").executes(context -> run(context.getSource(), AccessSetups::setUp)))
                         .then(Commands.literal("skin").executes(context -> run(context.getSource(), SkinSetups::setUp)))
                         .then(Commands.literal("status").executes(context -> run(context.getSource(), LunaNpcTestMod::status)))
@@ -74,7 +75,8 @@ public final class LunaNpcTestMod implements ModInitializer {
                                 + " | " + npc.bodyguardMode().getSerializedName()
                                 + " | hire left " + npc.bodyguardRemainingSeconds() + "s";
                     }
-                    case PATROL -> "route " + npc.patrolRouteId() + " | point " + npc.patrolPointIndex();
+                    case PATROL -> "route " + npc.patrolRouteId() + " | point " + npc.patrolPointIndex()
+                            + " | target " + (npc.combatTarget() == null ? "-" : npc.combatTarget().getName().getString());
                     default -> definition.jobs().jobType().name().toLowerCase(java.util.Locale.ROOT)
                             + " | " + definition.editAccess().getSerializedName();
                 };
@@ -98,6 +100,15 @@ public final class LunaNpcTestMod implements ModInitializer {
         kept.forEach(npc -> source.sendSuccess(() -> Component.literal("§e" + npc.name()
                 + "§7 is in-game only, so the API can't remove it. Set it to \"In-game and API\" in the editor"
                 + " and clear again."), false));
+        for (ServerLevel level : server.getAllLevels()) {
+            List<Entity> sealed = new java.util.ArrayList<>();
+            level.getAllEntities().forEach(entity -> {
+                if (entity.entityTags().contains(PatrolSetups.SEALED_ENEMY_TAG)) {
+                    sealed.add(entity);
+                }
+            });
+            sealed.forEach(Entity::discard);
+        }
         RouteRegistry routes = LunaNpcApi.routes(server);
         List<NpcRoute> testRoutes = routes.all().stream()
                 .filter(route -> route.name().startsWith(PatrolSetups.ROUTE_PREFIX)).toList();

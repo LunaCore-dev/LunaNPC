@@ -53,6 +53,9 @@ public class NpcCombatController {
 
     private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
     private static final int REPATH_INTERVAL_TICKS = 10;
+    // How much closer than ever before the NPC must get to an unattackable target to count as progress.
+    private static final double CHASE_PROGRESS_BLOCKS = 1.0;
+    private static final double MOVING_SPEED_SQ = 1.0E-4;
     // The closest a melee NPC positions to its target: its configured close reach, floored only so it never
     // tries to stand inside the target. Low enough to honour short reaches (a 1.0 reach now means ~1.0).
     private static final double MIN_MELEE_REACH = 0.5;
@@ -124,6 +127,8 @@ public class NpcCombatController {
     private int ticksSinceDamage;
     // Ticks the current target has been outside attack range; drives the target lock (see engageIfArmed).
     private int targetOutOfReachTicks;
+    private int ticksWithoutChaseProgress;
+    private double closestChaseDistance = Double.MAX_VALUE;
     private int outOfDepthBandTicks;
     // A melee blow in flight: the swing has played and the damage lands when the countdown reaches zero
     // (the swing's peak). -1 = nothing pending. Cleared if the target is dropped mid-swing.
@@ -136,6 +141,8 @@ public class NpcCombatController {
     // suppressed until sight is lost and regained, or it lands a fresh hit on the NPC.
     private final java.util.Map<java.util.UUID, Boolean> gaveUp = new java.util.HashMap<>();
     private final java.util.Map<java.util.UUID, Integer> gaveUpAtTick = new java.util.HashMap<>();
+    // Never time out, or a sealed-off enemy would re-freeze the NPC whenever the grudge expired.
+    private final java.util.Set<java.util.UUID> unreachableGrudges = new java.util.HashSet<>();
     // Enemies that hit the NPC recently (UUID -> tickCount). Lets a defensive/passive NPC resume an
     // attacker it was diverted from, instead of forgetting it the moment the second fight ends.
     private final java.util.Map<java.util.UUID, Integer> recentAttackers = new java.util.HashMap<>();
@@ -161,7 +168,7 @@ public class NpcCombatController {
             return;
         }
         // A fresh hit lifts any give-up grudge — the attacker earns the NPC's attention again.
-        gaveUp.remove(attacker.getUUID());
+        forgetGrudge(attacker.getUUID());
         boolean protectedAlly = isProtectedAlly(attacker);
         NpcReactionSettings reaction = entity.traitsSettings().reaction();
         if (LunaNpcConfig.combatDebug() && entity.level() instanceof ServerLevel debugLevel) {
@@ -361,8 +368,7 @@ public class NpcCombatController {
             // A given-up target stays off the menu until it breaks away and comes back, or until the
             // give-up time has passed once more — a fresh try, since the way to it may have opened up.
             if (gaveUp.containsKey(candidate.getUUID()) && grudgeExpired(candidate.getUUID())) {
-                gaveUp.remove(candidate.getUUID());
-                gaveUpAtTick.remove(candidate.getUUID());
+                forgetGrudge(candidate.getUUID());
             }
             if (gaveUp.containsKey(candidate.getUUID())) {
                 grudgesInRange.add(candidate.getUUID());
@@ -447,6 +453,8 @@ public class NpcCombatController {
             target = newTarget;
             ticksSinceDamage = 0;
             targetOutOfReachTicks = 0;
+            ticksWithoutChaseProgress = 0;
+            closestChaseDistance = Double.MAX_VALUE;
             outOfDepthBandTicks = 0;
             forcedRange = null;
             // Drop whatever the NPC was doing (a wander stroll, a job route, an old chase) the instant it
@@ -498,13 +506,23 @@ public class NpcCombatController {
         if (gaveUp.size() >= MAX_GIVE_UP_MEMORY) {
             gaveUp.clear();
             gaveUpAtTick.clear();
+            unreachableGrudges.clear();
         }
         // false = sight not yet lost since giving up.
         gaveUp.put(victim.getUUID(), Boolean.FALSE);
         gaveUpAtTick.put(victim.getUUID(), entity.tickCount);
     }
 
+    private void forgetGrudge(java.util.UUID id) {
+        gaveUp.remove(id);
+        gaveUpAtTick.remove(id);
+        unreachableGrudges.remove(id);
+    }
+
     private boolean grudgeExpired(java.util.UUID id) {
+        if (unreachableGrudges.contains(id)) {
+            return false;
+        }
         Integer since = gaveUpAtTick.get(id);
         int forgetTicks = Math.max(MIN_GRUDGE_TICKS, entity.combatSettings().giveUpSeconds() * 20);
         return since == null || entity.tickCount - since >= forgetTicks;
@@ -517,7 +535,7 @@ public class NpcCombatController {
         if (!visible) {
             gaveUp.put(candidate.getUUID(), Boolean.TRUE);
         } else if (Boolean.TRUE.equals(gaveUp.get(candidate.getUUID()))) {
-            gaveUp.remove(candidate.getUUID());
+            forgetGrudge(candidate.getUUID());
         }
     }
 
@@ -573,6 +591,9 @@ public class NpcCombatController {
             clearTarget();
             return;
         }
+        if (droppedAsUnreachable(combat)) {
+            return;
+        }
         if (meleeCooldownTicks > 0) {
             meleeCooldownTicks--;
         }
@@ -606,6 +627,28 @@ public class NpcCombatController {
             entity.showAttackRange(NpcAttackRange.CLOSE);
             tickMelee(combat.melee(), distance);
         }
+    }
+
+    // Without this an enemy sealed in a cave held the NPC, and any job it was doing, in place for good.
+    private boolean droppedAsUnreachable(NpcCombatSettings combat) {
+        double distance = entity.distanceTo(target);
+        // A detour around a wall first leads away from the target, so walking a full route counts too.
+        boolean walkingFullRoute = entity.navigation().hasFullPath()
+                && entity.getDeltaMovement().horizontalDistanceSqr() > MOVING_SPEED_SQ;
+        if (isTargetInAttackRange(combat, distance) || walkingFullRoute
+                || distance < closestChaseDistance - CHASE_PROGRESS_BLOCKS) {
+            closestChaseDistance = Math.min(closestChaseDistance, distance);
+            ticksWithoutChaseProgress = 0;
+            return false;
+        }
+        int limitTicks = combat.unreachableGiveUpSeconds() * 20;
+        if (limitTicks <= 0 || ++ticksWithoutChaseProgress < limitTicks) {
+            return false;
+        }
+        rememberGaveUp(target);
+        unreachableGrudges.add(target.getUUID());
+        clearTarget();
+        return true;
     }
 
     // Whether the NPC uses its long-range attack this tick. With the range switch off this is the

@@ -60,6 +60,8 @@ public final class NpcDefaults {
     public static final boolean DIFFICULTY_SCALING = false;
     // 0 seconds means the NPC never gives up on a target that stays in range.
     public static final int GIVE_UP_SECONDS = 0;
+    // On by default so an enemy it can't reach never freezes the NPC (and its job) for good.
+    public static final int UNREACHABLE_GIVE_UP_SECONDS = 10;
     public static final boolean EMERGENCY_SEEK = true;
     public static final int IMPACT_RADIUS = 4;
     public static final String IMPACT_PARTICLE = "";

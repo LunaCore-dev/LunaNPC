@@ -197,6 +197,8 @@ public class CreateNpcScreen extends LunaScreen {
     private static final Component LABEL_GIVE_UP = Component.translatable("gui.luna_npc.create_npc.give_up");
     private static final Component GIVE_UP_TOOLTIP = Component.translatable("gui.luna_npc.create_npc.give_up.tooltip");
     private static final Component GIVE_UP_HINT = Component.literal("∞");
+    private static final Component LABEL_UNREACHABLE_GIVE_UP = Component.translatable("gui.luna_npc.create_npc.unreachable_give_up");
+    private static final Component UNREACHABLE_GIVE_UP_TOOLTIP = Component.translatable("gui.luna_npc.create_npc.unreachable_give_up.tooltip");
     private static final Component LABEL_EMERGENCY_SEEK = Component.translatable("gui.luna_npc.create_npc.emergency_seek");
     private static final Component EMERGENCY_SEEK_TOOLTIP = Component.translatable("gui.luna_npc.create_npc.emergency_seek.tooltip");
     private static final Component LABEL_REACTION = Component.translatable("gui.luna_npc.create_npc.reaction");
@@ -546,6 +548,7 @@ public class CreateNpcScreen extends LunaScreen {
     private boolean difficultyScaling = NpcDefaults.DIFFICULTY_SCALING;
     // Empty means the infinite default; otherwise 1..1000 seconds.
     private String giveUpText = "";
+    private String unreachableGiveUpText = String.valueOf(NpcDefaults.UNREACHABLE_GIVE_UP_SECONDS);
     private float distancePreference = NpcDefaults.DISTANCE_PREFERENCE;
     // This NPC's own vote; the picked alliance's rule can override it (see refreshFriendlyFireControl).
     private boolean factionFriendlyFire = NpcDefaults.FRIENDLY_FIRE;
@@ -604,6 +607,7 @@ public class CreateNpcScreen extends LunaScreen {
     private AbstractWidget requireLosButton;
     private AbstractWidget difficultyScalingButton;
     private EditBox giveUpField;
+    private EditBox unreachableGiveUpField;
     private NpcRangeSwitch rangeSwitch = NpcRangeSwitch.defaults();
     private Button rangeSwitchButton;
     // The Combat tab's Simple/Advanced master switch chooses which combat brain runs: SIMPLE is the
@@ -845,8 +849,8 @@ public class CreateNpcScreen extends LunaScreen {
             aggroRange = editing.combat().aggroRange();
             requireLos = editing.combat().requireLineOfSight();
             difficultyScaling = editing.combat().difficultyScaling();
-            giveUpText = editing.combat().giveUpSeconds() <= 0 ? ""
-                    : String.valueOf(editing.combat().giveUpSeconds());
+            giveUpText = secondsText(editing.combat().giveUpSeconds());
+            unreachableGiveUpText = secondsText(editing.combat().unreachableGiveUpSeconds());
             distancePreference = editing.combat().distancePreference();
             factionFriendlyFire = editing.combat().friendlyFire();
             projectileItemId = editing.combat().projectile().itemId();
@@ -1523,8 +1527,17 @@ public class CreateNpcScreen extends LunaScreen {
         giveUpField.setHint(GIVE_UP_HINT);
         giveUpField.setValue(giveUpText);
         giveUpField.setTooltip(Tooltip.create(GIVE_UP_TOOLTIP));
-        giveUpField.setResponder(this::onGiveUpTyped);
+        giveUpField.setResponder(value -> onSecondsTyped(value, giveUpField, text -> giveUpText = text));
         addCombatWidget(giveUpField);
+
+        unreachableGiveUpField = new EditBox(this.font, c2, 0, COL_CONTROL_WIDTH, 20, LABEL_UNREACHABLE_GIVE_UP);
+        unreachableGiveUpField.setMaxLength(4);
+        unreachableGiveUpField.setHint(GIVE_UP_HINT);
+        unreachableGiveUpField.setValue(unreachableGiveUpText);
+        unreachableGiveUpField.setTooltip(Tooltip.create(UNREACHABLE_GIVE_UP_TOOLTIP));
+        unreachableGiveUpField.setResponder(value -> onSecondsTyped(value, unreachableGiveUpField,
+                text -> unreachableGiveUpText = text));
+        addCombatWidget(unreachableGiveUpField);
 
         meleeEnabledButton = CycleButton
                 .booleanBuilder(CommonComponents.GUI_YES, CommonComponents.GUI_NO, meleeEnabled)
@@ -1727,22 +1740,26 @@ public class CreateNpcScreen extends LunaScreen {
                 : Component.literal(particleId.replace("minecraft:", ""));
     }
 
-    // Give-up seconds: digits only, capped at the max; empty keeps the infinite default.
-    private void onGiveUpTyped(String value) {
+    // Give-up seconds: digits only, capped at the max; empty means never (0).
+    private void onSecondsTyped(String value, EditBox field, java.util.function.Consumer<String> store) {
         String sanitized = value.replaceAll("[^0-9]", "");
         if (!sanitized.equals(value)) {
-            giveUpField.setValue(sanitized);
+            field.setValue(sanitized);
             return;
         }
         if (!sanitized.isEmpty() && Integer.parseInt(sanitized) > NpcValidation.MAX_GIVE_UP_SECONDS) {
-            giveUpField.setValue(String.valueOf(NpcValidation.MAX_GIVE_UP_SECONDS));
+            field.setValue(String.valueOf(NpcValidation.MAX_GIVE_UP_SECONDS));
             return;
         }
-        giveUpText = sanitized;
+        store.accept(sanitized);
     }
 
-    private int parsedGiveUpSeconds() {
-        return giveUpText.isEmpty() ? 0 : Math.min(Integer.parseInt(giveUpText), NpcValidation.MAX_GIVE_UP_SECONDS);
+    private static String secondsText(int seconds) {
+        return seconds <= 0 ? "" : String.valueOf(seconds);
+    }
+
+    private static int parsedSeconds(String text) {
+        return text.isEmpty() ? 0 : Math.min(Integer.parseInt(text), NpcValidation.MAX_GIVE_UP_SECONDS);
     }
 
     private void combatPlace(String key, AbstractWidget widget, int y) {
@@ -1764,13 +1781,14 @@ public class CreateNpcScreen extends LunaScreen {
         combatY.clear();
         int y = combatClipTop();
 
-        // Targeting: aggro range beside line-of-sight, then the give-up timer.
+        // Targeting: aggro range beside line-of-sight, then the two give-up timers.
         combatY.put("targeting_title", y);
         y += COMBAT_TITLE;
         combatPlace("aggro", aggroSlider, y);
         combatPlace("require_los", requireLosButton, y);
         y += COMBAT_ROW;
         combatPlace("give_up", giveUpField, y);
+        combatPlace("unreachable_give_up", unreachableGiveUpField, y);
         y += COMBAT_ROW;
 
         // Difficulty scaling is a damage rule shared by both attacks: its own full-width row.
@@ -3800,8 +3818,9 @@ public class CreateNpcScreen extends LunaScreen {
                 new NpcProjectileSettings(projectileItemId, projectileSpeed, homingEnabled,
                         curveEnabled, curveMaxDistance, dynamicAccuracy, fixedAccuracy,
                         List.copyOf(accuracyAnchors)),
-                distancePreference, aggroRange, requireLos, parsedGiveUpSeconds(), factionFriendlyFire,
-                difficultyScaling, rangeSwitch, storedMode, storedAdvanced);
+                distancePreference, aggroRange, requireLos, parsedSeconds(giveUpText),
+                parsedSeconds(unreachableGiveUpText), factionFriendlyFire, difficultyScaling, rangeSwitch,
+                storedMode, storedAdvanced);
         NpcSoundSettings sounds = new NpcSoundSettings(hurtSoundId, dieSoundId, ambientSoundId, aggroSoundId,
                 combatCloseSoundId, combatFarSoundId, closeImpactSoundId, farImpactSoundId, ambientInterval);
         NpcDropSettings dropSettings = new NpcDropSettings(xpDropMin, xpDropMax, List.copyOf(itemDrops.values()));
@@ -3972,6 +3991,7 @@ public class CreateNpcScreen extends LunaScreen {
                 combatColumnLabel(graphics, LABEL_AGGRO_RANGE, l1, combatY.get("aggro"));
                 combatColumnLabel(graphics, LABEL_REQUIRE_LOS, l2, combatY.get("require_los"));
                 combatColumnLabel(graphics, LABEL_GIVE_UP, l1, combatY.get("give_up"));
+                combatColumnLabel(graphics, LABEL_UNREACHABLE_GIVE_UP, l2, combatY.get("unreachable_give_up"));
 
                 combatColumnLabel(graphics, LABEL_DIFFICULTY_SCALING, l1, combatY.get("difficulty_scaling"));
 
@@ -4258,6 +4278,11 @@ public class CreateNpcScreen extends LunaScreen {
         }
         if (NpcWarnings.patrolWithoutRoute(jobSettings)) {
             jobWarnings.add(Component.translatable("gui.luna_npc.create_npc.patrol_no_route_warning"));
+        }
+        if (NpcWarnings.jobFreezesOnUnreachableTarget(jobSettings, meleeEnabled, rangedEnabled,
+                combatAdvancedView ? NpcCombatMode.ADVANCED : NpcCombatMode.SIMPLE,
+                parsedSeconds(unreachableGiveUpText))) {
+            jobWarnings.add(Component.translatable("gui.luna_npc.create_npc.unreachable_off_warning"));
         }
         drawWarningStack(graphics, leftX, stackBottom, jobWarnings);
     }

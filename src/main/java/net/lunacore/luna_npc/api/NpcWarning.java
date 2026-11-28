@@ -48,6 +48,8 @@ public record NpcWarning(Id id, Severity severity, String message) {
         JOB_PATROL_NATURAL_SPAWN,
         // Patrol job without a route to walk.
         JOB_PATROL_NO_ROUTE,
+        // Patrol/farming NPC that can fight with the unreachable give-up off: a sealed-off enemy freezes it.
+        JOB_FREEZES_ON_UNREACHABLE_TARGET,
         // Bodyguard job with melee and ranged both off: it can follow but never defend.
         JOB_BODYGUARD_NO_ATTACK,
         // Bodyguard that picks from its protect targets but has none.
