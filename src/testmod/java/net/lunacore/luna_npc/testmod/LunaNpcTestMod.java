@@ -37,6 +37,7 @@ public final class LunaNpcTestMod implements ModInitializer {
                         .then(Commands.literal("bodyguard").executes(context -> run(context.getSource(), BodyguardSetups::setUp)))
                         .then(Commands.literal("patrol").executes(context -> run(context.getSource(), PatrolSetups::setUp)))
                         .then(Commands.literal("patrolblocked").executes(context -> run(context.getSource(), PatrolSetups::setUpBlocked)))
+                        .then(Commands.literal("advancedphases").executes(context -> run(context.getSource(), AdvancedPhaseSetups::setUp)))
                         .then(Commands.literal("access").executes(context -> run(context.getSource(), AccessSetups::setUp)))
                         .then(Commands.literal("skin").executes(context -> run(context.getSource(), SkinSetups::setUp)))
                         .then(Commands.literal("status").executes(context -> run(context.getSource(), LunaNpcTestMod::status)))
@@ -78,8 +79,12 @@ public final class LunaNpcTestMod implements ModInitializer {
                     case PATROL -> "route " + npc.patrolRouteId() + " | point " + npc.patrolPointIndex()
                             + " | target " + (npc.combatTarget() == null ? "-" : npc.combatTarget().getName().getString());
                     default -> definition.jobs().jobType().name().toLowerCase(java.util.Locale.ROOT)
-                            + " | " + definition.editAccess().getSerializedName();
+                            + " | " + definition.editAccess().getSerializedName()
+                            + " | target " + (npc.combatTarget() == null ? "-" : npc.combatTarget().getName().getString());
                 };
+                if (!npc.activeCombatPhase().isEmpty()) {
+                    line += " | phase " + npc.activeCombatPhase();
+                }
                 String text = definition.name() + " @ " + entity.blockPosition().toShortString() + ": " + line;
                 source.sendSuccess(() -> Component.literal(text), false);
                 count++;

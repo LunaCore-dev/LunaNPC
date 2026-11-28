@@ -30,11 +30,12 @@ public class CombatActionScreen extends LunaScreen {
     private static final int PANEL_HEIGHT = 216;
     private static final int LABEL_W = 80;
 
-    private enum ArgKind { NONE, TEXT, ENTITY, PARTICLE, SOUND, NAV, ATTACK }
+    private enum ArgKind { NONE, TEXT, ENTITY, PARTICLE, SOUND, NAV, ATTACK, PHASE }
 
     private final LunaScreen parent;
     private final Consumer<NpcCombatAction> onDone;
     private final List<String> attackNames;
+    private final List<net.lunacore.luna_npc.api.NpcCombatPhase> phases;
 
     private NpcCombatActionType type;
     private NpcTargetSelector target;
@@ -53,11 +54,13 @@ public class CombatActionScreen extends LunaScreen {
     }
 
     public CombatActionScreen(LunaScreen parent, NpcCombatAction current, List<String> attackNames,
+                              List<net.lunacore.luna_npc.api.NpcCombatPhase> phases,
                               Consumer<NpcCombatAction> onDone) {
         super(Component.translatable("gui.luna_npc.combat.action.title"));
         this.parent = parent;
         this.onDone = onDone;
         this.attackNames = attackNames;
+        this.phases = phases;
         this.type = current.type();
         this.target = current.target();
         this.placement = current.placement();
@@ -124,6 +127,8 @@ public class CombatActionScreen extends LunaScreen {
         ArgKind kind = argKind();
         if (kind == ArgKind.ATTACK) {
             y = addAttackControl(contentX, y, fieldWidth);
+        } else if (kind == ArgKind.PHASE) {
+            y = addPhaseControl(contentX, y, fieldWidth);
         } else if (kind == ArgKind.NAV) {
             add(CycleButton.<NpcNavMode>builder(CombatLabels::navMode, navFromArg())
                     .withValues(NpcNavMode.values())
@@ -195,6 +200,33 @@ public class CombatActionScreen extends LunaScreen {
                         Component.translatable("gui.luna_npc.combat.action.attack"),
                         (button, selected) -> stringArg = selected));
         return y + 22;
+    }
+
+    private int addPhaseControl(int contentX, int y, int fieldWidth) {
+        List<String> ids = new ArrayList<>();
+        for (net.lunacore.luna_npc.api.NpcCombatPhase phase : phases) {
+            ids.add(phase.id());
+        }
+        if (ids.isEmpty()) {
+            return y;
+        }
+        String initial = ids.contains(stringArg) ? stringArg : ids.get(0);
+        stringArg = initial;
+        add(CycleButton.<String>builder(this::phaseLabel, initial)
+                .withValues(ids)
+                .create(contentX, y, fieldWidth, 20,
+                        Component.translatable("gui.luna_npc.combat.action.phase"),
+                        (button, selected) -> stringArg = selected));
+        return y + 22;
+    }
+
+    private Component phaseLabel(String id) {
+        for (net.lunacore.luna_npc.api.NpcCombatPhase phase : phases) {
+            if (phase.id().equals(id)) {
+                return Component.literal(phase.displayName());
+            }
+        }
+        return Component.literal(id);
     }
 
     private <T extends AbstractWidget> void add(T widget) {
@@ -298,6 +330,7 @@ public class CombatActionScreen extends LunaScreen {
     private ArgKind argKind() {
         return switch (type) {
             case USE_ATTACK -> ArgKind.ATTACK;
+            case GO_TO_PHASE -> ArgKind.PHASE;
             case SUMMON -> ArgKind.ENTITY;
             case TELEGRAPH, PARTICLE -> ArgKind.PARTICLE;
             case SOUND -> ArgKind.SOUND;

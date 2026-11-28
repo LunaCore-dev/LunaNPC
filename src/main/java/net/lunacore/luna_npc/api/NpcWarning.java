@@ -38,6 +38,12 @@ public record NpcWarning(Id id, Severity severity, String message) {
         ADVANCED_NO_RULES,
         // An advanced-combat rule uses an attack name that isn't in the attack library.
         ADVANCED_MISSING_ATTACK,
+        // An advanced-combat "Go to phase" action names a phase that doesn't exist.
+        ADVANCED_MISSING_PHASE,
+        // An advanced-combat phase no switch line or "Go to phase" action ever leads to.
+        ADVANCED_PHASE_UNREACHABLE,
+        // Patrol/farming NPC with an advanced phase that never drops an unreachable target.
+        ADVANCED_PHASE_FREEZES_JOB,
         // An area tether (leave area / leave area in combat off) without natural spawning: only natural
         // spawns are ever area-bound, so hand-placed and API-spawned NPCs ignore it.
         AREA_TETHER_WITHOUT_NATURAL_SPAWN,

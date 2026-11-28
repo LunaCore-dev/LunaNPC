@@ -16,19 +16,18 @@ import net.lunacore.luna_npc.api.NpcAdvancedCombat;
 import net.lunacore.luna_npc.api.NpcAlliance;
 import net.lunacore.luna_npc.api.NpcCombatAction;
 import net.lunacore.luna_npc.api.NpcCombatActionType;
+import net.lunacore.luna_npc.api.NpcCombatAttack;
+import net.lunacore.luna_npc.api.NpcCombatAttackKind;
+import net.lunacore.luna_npc.api.NpcCombatPhase;
 import net.lunacore.luna_npc.api.NpcCombatRule;
 import net.lunacore.luna_npc.api.NpcCombatTrigger;
+import net.lunacore.luna_npc.api.NpcPhaseSwitch;
 import net.lunacore.luna_npc.api.NpcTargetSelector;
 import net.lunacore.luna_npc.alliance.NpcAllianceManager;
 import net.lunacore.luna_npc.combat.NpcCombatController;
 import net.lunacore.luna_npc.entity.NpcEntity;
 
-// The node-based advanced-combat brain of one NPC. Each server tick it refreshes the engagement bubble,
-// keeps a primary target, then walks its flat rule list: a rule fires when its trigger fires this tick, its
-// cooldown is up, and every condition passes. HP is just a condition source, so "phases" emerge from the
-// rules themselves. Runtime state (flags, counters, timers, summons, telegraphs, hazards, temporary
-// defensive buffs, delayed actions) lives here for the actions to read and mutate. Only ticks while the
-// NPC's combatMode is ADVANCED — the controller gates the call.
+// One NPC's advanced-combat brain: targeting, the active phase's safety net, rules, phase switches and runtime state.
 public final class AdvancedCombatEngine {
 
     private static final int ENGAGEMENT_REFRESH_TICKS = 5;
@@ -67,10 +66,12 @@ public final class AdvancedCombatEngine {
     private List<LivingEntity> engaged = List.of();
     private List<LivingEntity> hostiles = List.of();
     private List<LivingEntity> players = List.of();
+    private java.util.Set<UUID> ignored = java.util.Set.of();
 
-    private NpcCombatRule[] activeRules = new NpcCombatRule[0];
-    private int[] ruleCooldownTicks = new int[0];
-    private boolean[] ruleFiredOnce = new boolean[0];
+    private NpcAdvancedCombat syncedAdvanced;
+    private RuleSlot[] ruleSlots = new RuleSlot[0];
+    private String activePhaseId = "";
+    private String pendingPhaseId;
 
     private boolean evCombatStart;
     private boolean evTargetAcquired;
@@ -83,6 +84,7 @@ public final class AdvancedCombatEngine {
     private boolean evInterrupted;
     private boolean evTargetAction;
     private boolean evStatusApplied;
+    private boolean evPhaseEntered;
     private final java.util.Set<String> elapsedTimers = new java.util.HashSet<>();
     private final List<int[]> damageBurstLog = new ArrayList<>();
 
@@ -115,9 +117,12 @@ public final class AdvancedCombatEngine {
         if ((npc.tickCount + npc.getId()) % ENGAGEMENT_REFRESH_TICKS == 0) {
             refreshEngagement(advanced.engagementRadius());
         }
-        LivingEntity primary = updatePrimaryTarget();
+        LivingEntity primary = updatePrimaryTarget(advanced);
+        applyPendingPhase(advanced);
+        primary = tickSafetyNet(advanced, primary);
         CombatContext ctx = new CombatContext(this, primary);
-        evaluateRules(advanced, ctx);
+        evaluateRules(ctx);
+        evaluatePhaseSwitches(advanced, ctx);
         runScheduled();
         tickHazards();
         tickTelegraphs();
@@ -133,22 +138,26 @@ public final class AdvancedCombatEngine {
     }
 
     private void syncRules(NpcAdvancedCombat advanced) {
-        List<NpcCombatRule> rules = advanced.rules();
-        if (activeRules.length == rules.size()) {
-            boolean same = true;
-            for (int i = 0; i < activeRules.length; i++) {
-                if (activeRules[i] != rules.get(i)) {
-                    same = false;
-                    break;
-                }
-            }
-            if (same) {
-                return;
+        if (advanced == syncedAdvanced) {
+            return;
+        }
+        syncedAdvanced = advanced;
+        List<RuleSlot> slots = new ArrayList<>();
+        for (NpcCombatRule rule : advanced.sharedRules()) {
+            slots.add(new RuleSlot(rule, ""));
+        }
+        for (NpcCombatPhase phase : advanced.phases()) {
+            for (NpcCombatRule rule : phase.rules()) {
+                slots.add(new RuleSlot(rule, phase.id()));
             }
         }
-        activeRules = rules.toArray(new NpcCombatRule[0]);
-        ruleCooldownTicks = new int[activeRules.length];
-        ruleFiredOnce = new boolean[activeRules.length];
+        ruleSlots = slots.toArray(new RuleSlot[0]);
+        if (advanced.phase(activePhaseId) == null) {
+            activePhaseId = advanced.startPhaseId();
+        }
+        if (pendingPhaseId != null && advanced.phase(pendingPhaseId) == null) {
+            pendingPhaseId = null;
+        }
     }
 
     private void refreshEngagement(double radius) {
@@ -178,19 +187,30 @@ public final class AdvancedCombatEngine {
         engaged = engagedList;
         hostiles = hostileList;
         players = playerList;
+        java.util.Set<UUID> inRange = new java.util.HashSet<>();
+        java.util.Set<UUID> stillIgnored = new java.util.HashSet<>();
+        for (LivingEntity candidate : engagedList) {
+            inRange.add(candidate.getUUID());
+            if (controller.isGivenUp(candidate)) {
+                stillIgnored.add(candidate.getUUID());
+            }
+        }
+        controller.markGrudgesOutsideRange(inRange);
+        ignored = stillIgnored;
     }
 
-    private LivingEntity updatePrimaryTarget() {
+    private LivingEntity updatePrimaryTarget(NpcAdvancedCombat advanced) {
         LivingEntity current = controller.target();
         boolean valid = current != null && current.isAlive() && !current.isRemoved()
-                && current.level() == level && withinEngagement(current);
+                && current.level() == level && withinEngagement(current)
+                && !NpcCombatController.isIgnoredPlayer(current) && !isReplacedPlayer(current);
         if (current != null && !valid) {
             controller.disengage();
             current = null;
             evTargetLost = true;
         }
         if (current == null) {
-            LivingEntity nearest = nearestHostile();
+            LivingEntity nearest = nearestEligibleHostile();
             if (nearest != null) {
                 controller.engage(nearest);
                 current = nearest;
@@ -203,17 +223,95 @@ public final class AdvancedCombatEngine {
             combatStartTick = npc.tickCount;
             prevHpPercent = hpPercent();
             evCombatStart = true;
-            // "Once per fight" resets each new engagement.
-            java.util.Arrays.fill(ruleFiredOnce, false);
-        } else if (!nowInCombat) {
-            inCombat = false;
+            evPhaseEntered = true;
+            for (RuleSlot slot : ruleSlots) {
+                slot.firedOnce = false;
+            }
+        } else if (!nowInCombat && inCombat) {
+            endFight(advanced);
         }
         return current;
+    }
+
+    // Everything that only lives for one fight resets once it is over, so the next one starts fresh.
+    private void endFight(NpcAdvancedCombat advanced) {
+        inCombat = false;
+        activePhaseId = advanced.startPhaseId();
+        pendingPhaseId = null;
+        flags.clear();
+        counters.clear();
+        timers.clear();
+        damageByAttacker.clear();
+    }
+
+    // After a respawn the server replaces a player's entity; the old instance would pin the NPC forever.
+    private boolean isReplacedPlayer(LivingEntity candidate) {
+        return candidate instanceof Player
+                && level.getServer().getPlayerList().getPlayer(candidate.getUUID()) != candidate;
+    }
+
+    private void applyPendingPhase(NpcAdvancedCombat advanced) {
+        if (pendingPhaseId == null) {
+            return;
+        }
+        String next = pendingPhaseId;
+        pendingPhaseId = null;
+        if (!next.equals(activePhaseId) && advanced.phase(next) != null) {
+            activePhaseId = next;
+            evPhaseEntered = true;
+        }
+    }
+
+    // The active phase's safety net: a target that stayed unreachable for its seconds is ignored.
+    private LivingEntity tickSafetyNet(NpcAdvancedCombat advanced, LivingEntity primary) {
+        if (primary == null) {
+            return null;
+        }
+        int stuckTicks = controller.chaseProgress().update(npc, primary, canHitNow(advanced, primary));
+        NpcCombatPhase phase = advanced.phase(activePhaseId);
+        if (phase == null || !phase.safetyNetOn() || stuckTicks < phase.safetyNetSeconds() * 20) {
+            return primary;
+        }
+        ignoreTarget();
+        return null;
+    }
+
+    // Only melee has a short reach; projectiles, beams and blasts land anywhere in the bubble the NPC can see.
+    private boolean canHitNow(NpcAdvancedCombat advanced, LivingEntity target) {
+        if (!npc.hasLineOfSight(target)) {
+            return false;
+        }
+        if (advanced.attackLibrary().isEmpty()) {
+            return true;
+        }
+        double reach = 0.0;
+        for (NpcCombatAttack attack : advanced.attackLibrary()) {
+            if (attack.kind() != NpcCombatAttackKind.MELEE) {
+                return true;
+            }
+            reach = Math.max(reach, Math.max(1.0, attack.range()));
+        }
+        return npc.distanceTo(target) <= reach;
     }
 
     private boolean withinEngagement(LivingEntity entity) {
         double radius = npc.combatSettings().advanced().engagementRadius();
         return npc.distanceToSqr(entity) <= radius * radius;
+    }
+
+    // The nearest hostile the NPC has not given up on; used to pick a new primary target.
+    private LivingEntity nearestEligibleHostile() {
+        LivingEntity best = null;
+        double bestSq = Double.MAX_VALUE;
+        for (LivingEntity candidate : hostiles) {
+            double distSq = npc.distanceToSqr(candidate);
+            if (distSq < bestSq && candidate.isAlive() && !candidate.isRemoved()
+                    && !ignored.contains(candidate.getUUID())) {
+                best = candidate;
+                bestSq = distSq;
+            }
+        }
+        return best;
     }
 
     private LivingEntity nearestHostile() {
@@ -231,21 +329,39 @@ public final class AdvancedCombatEngine {
 
     // ---- Rule evaluation ----
 
-    private void evaluateRules(NpcAdvancedCombat advanced, CombatContext ctx) {
-        for (int i = 0; i < activeRules.length; i++) {
-            if (ruleCooldownTicks[i] > 0) {
-                ruleCooldownTicks[i]--;
+    private void evaluateRules(CombatContext ctx) {
+        for (RuleSlot slot : ruleSlots) {
+            if (slot.cooldownTicks > 0) {
+                slot.cooldownTicks--;
             }
-            NpcCombatRule rule = activeRules[i];
-            if (ruleCooldownTicks[i] > 0 || (rule.once() && ruleFiredOnce[i])) {
+            if (!slot.phaseId.isEmpty() && !slot.phaseId.equals(activePhaseId)) {
+                continue;
+            }
+            NpcCombatRule rule = slot.rule;
+            if (slot.cooldownTicks > 0 || (rule.once() && slot.firedOnce)) {
                 continue;
             }
             if (!triggerFires(rule.trigger(), ctx) || !CombatValueEvaluator.allMatch(rule.conditions(), ctx)) {
                 continue;
             }
             executeRule(rule, ctx);
-            ruleFiredOnce[i] = true;
-            ruleCooldownTicks[i] = Math.max(1, Mth.ceil(rule.cooldownSeconds() * 20.0F));
+            slot.firedOnce = true;
+            slot.cooldownTicks = Math.max(1, Mth.ceil(rule.cooldownSeconds() * 20.0F));
+        }
+    }
+
+    // The first matching switch line picks the next phase, from the next tick; lines only apply in a fight.
+    private void evaluatePhaseSwitches(NpcAdvancedCombat advanced, CombatContext ctx) {
+        if (!inCombat) {
+            return;
+        }
+        for (NpcPhaseSwitch line : advanced.phaseSwitches()) {
+            if ((line.fromAnyPhase() || line.fromPhaseId().equals(activePhaseId))
+                    && !line.toPhaseId().equals(activePhaseId)
+                    && triggerFires(line.trigger(), ctx) && CombatValueEvaluator.allMatch(line.conditions(), ctx)) {
+                goToPhase(line.toPhaseId());
+                return;
+            }
         }
     }
 
@@ -275,6 +391,7 @@ public final class AdvancedCombatEngine {
                 int at = Math.max(1, Mth.ceil(trigger.seconds() * 20.0F));
                 yield inCombat && npc.tickCount - combatStartTick == at;
             }
+            case ON_PHASE_ENTERED -> evPhaseEntered;
         };
     }
 
@@ -503,10 +620,53 @@ public final class AdvancedCombatEngine {
         }
     }
 
+    // Leaves everyone in the fight alone, like a give-up, so the next tick doesn't pick them right back up.
     void endCombat() {
+        LivingEntity current = controller.target();
+        java.util.Set<UUID> nowIgnored = new java.util.HashSet<>(ignored);
+        for (LivingEntity hostile : hostiles) {
+            controller.giveUpOn(hostile);
+            nowIgnored.add(hostile.getUUID());
+        }
+        if (current != null) {
+            controller.giveUpOn(current);
+            nowIgnored.add(current.getUUID());
+            evTargetLost = true;
+        }
         controller.disengage();
-        inCombat = false;
+        ignored = nowIgnored;
         scheduled.clear();
+    }
+
+    // Drops the primary target until it moves away from where it is or hits the NPC.
+    void ignoreTarget() {
+        LivingEntity current = controller.target();
+        if (current == null) {
+            return;
+        }
+        controller.ignoreTarget();
+        java.util.Set<UUID> nowIgnored = new java.util.HashSet<>(ignored);
+        nowIgnored.add(current.getUUID());
+        ignored = nowIgnored;
+        evTargetLost = true;
+    }
+
+    // Queues a switch to that phase for the next tick; false when there is no such phase.
+    public boolean goToPhase(String phaseId) {
+        if (phaseId == null || npc.combatSettings().advanced().phase(phaseId) == null) {
+            return false;
+        }
+        pendingPhaseId = phaseId;
+        return true;
+    }
+
+    public String activePhaseId() {
+        NpcAdvancedCombat advanced = npc.combatSettings().advanced();
+        return advanced.phase(activePhaseId) != null ? activePhaseId : advanced.startPhaseId();
+    }
+
+    float secondsTargetUnreachable() {
+        return controller.target() == null ? 0.0F : controller.chaseProgress().ticksWithoutProgress() / 20.0F;
     }
 
     void markStatusApplied() {
@@ -671,6 +831,7 @@ public final class AdvancedCombatEngine {
         evInterrupted = false;
         evTargetAction = false;
         evStatusApplied = false;
+        evPhaseEntered = false;
     }
 
     private void faceEntity(LivingEntity entity) {
@@ -689,6 +850,19 @@ public final class AdvancedCombatEngine {
     // ---- Runtime-only records for scheduled work and lingering effects ----
 
     private record Scheduled(NpcCombatAction action, UUID targetId, int fireTick) {
+    }
+
+    // One rule with its runtime state; phaseId is "" for a rule shared by every phase.
+    private static final class RuleSlot {
+        final NpcCombatRule rule;
+        final String phaseId;
+        int cooldownTicks;
+        boolean firedOnce;
+
+        RuleSlot(NpcCombatRule rule, String phaseId) {
+            this.rule = rule;
+            this.phaseId = phaseId;
+        }
     }
 
     private static final class Telegraph {

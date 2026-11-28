@@ -113,6 +113,8 @@ final class CombatActionExecutor {
             case RUN_COMMAND -> runCommand(level, npc, action.stringArg());
             case CUSTOM_EVENT -> LunaNpcEvents.fireCombatEvent(npc, action.stringArg(), ctx.primaryTarget);
             case END_COMBAT -> engine.endCombat();
+            case IGNORE_TARGET -> engine.ignoreTarget();
+            case GO_TO_PHASE -> engine.goToPhase(action.stringArg());
             case WAIT -> {
             }
         }

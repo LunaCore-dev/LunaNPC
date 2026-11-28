@@ -19,6 +19,14 @@ public final class NpcWarnings {
     private NpcWarnings() {
     }
 
+    private static String phaseNames(List<NpcCombatPhase> phases) {
+        List<String> names = new ArrayList<>();
+        for (NpcCombatPhase phase : phases) {
+            names.add("\"" + phase.displayName() + "\"");
+        }
+        return String.join(", ", names);
+    }
+
     // ---- Condition primitives: the one and only definition of each warning trigger ----
 
     // Natural spawning + respawn: population can climb without limit as players explore.
@@ -80,16 +88,16 @@ public final class NpcWarnings {
 
     // Advanced combat on with no rules: the NPC has no behaviour and just stands there.
     public static boolean advancedNoRules(NpcCombatSettings combat) {
-        return combat.combatMode() == NpcCombatMode.ADVANCED && combat.advanced().rules().isEmpty();
+        return combat.combatMode() == NpcCombatMode.ADVANCED && combat.advanced().allRules().isEmpty();
     }
 
     // An advanced-combat rule's USE_ATTACK names an attack the library doesn't hold — it does nothing.
     public static boolean advancedMissingAttack(NpcCombatSettings combat) {
-        if (combat.combatMode() != NpcCombatMode.ADVANCED) {
-            return false;
-        }
-        NpcAdvancedCombat advanced = combat.advanced();
-        for (NpcCombatRule rule : advanced.rules()) {
+        return combat.combatMode() == NpcCombatMode.ADVANCED && advancedHasMissingAttack(combat.advanced());
+    }
+
+    public static boolean advancedHasMissingAttack(NpcAdvancedCombat advanced) {
+        for (NpcCombatRule rule : advanced.allRules()) {
             for (NpcCombatAction action : rule.actions()) {
                 if (action.type() == NpcCombatActionType.USE_ATTACK
                         && advanced.attackByName(action.stringArg()) == null) {
@@ -98,6 +106,72 @@ public final class NpcWarnings {
             }
         }
         return false;
+    }
+
+    // A "Go to phase" action names a phase this NPC doesn't have, so it does nothing.
+    public static boolean advancedMissingPhase(NpcAdvancedCombat advanced) {
+        for (NpcCombatRule rule : advanced.allRules()) {
+            for (NpcCombatAction action : rule.actions()) {
+                if (action.type() == NpcCombatActionType.GO_TO_PHASE && advanced.phase(action.stringArg()) == null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // The phases nothing can ever switch to: not the start phase, no switch line and no "Go to phase" leads there.
+    public static List<NpcCombatPhase> advancedUnreachablePhases(NpcAdvancedCombat advanced) {
+        java.util.Set<String> reachable = new java.util.HashSet<>();
+        reachable.add(advanced.startPhaseId());
+        for (NpcPhaseSwitch line : advanced.phaseSwitches()) {
+            reachable.add(line.toPhaseId());
+        }
+        for (NpcCombatRule rule : advanced.allRules()) {
+            for (NpcCombatAction action : rule.actions()) {
+                if (action.type() == NpcCombatActionType.GO_TO_PHASE) {
+                    reachable.add(action.stringArg());
+                }
+            }
+        }
+        List<NpcCombatPhase> unreachable = new ArrayList<>();
+        for (NpcCombatPhase phase : advanced.phases()) {
+            if (!reachable.contains(phase.id())) {
+                unreachable.add(phase);
+            }
+        }
+        return unreachable;
+    }
+
+    // The phases with their safety net off and no rule (in that phase or shared) that drops a target.
+    public static List<NpcCombatPhase> advancedPhasesWithoutSafetyNet(NpcAdvancedCombat advanced) {
+        boolean sharedDrops = dropsTarget(advanced.sharedRules());
+        List<NpcCombatPhase> exposed = new ArrayList<>();
+        for (NpcCombatPhase phase : advanced.phases()) {
+            if (!phase.safetyNetOn() && !sharedDrops && !dropsTarget(phase.rules())) {
+                exposed.add(phase);
+            }
+        }
+        return exposed;
+    }
+
+    private static boolean dropsTarget(List<NpcCombatRule> rules) {
+        for (NpcCombatRule rule : rules) {
+            for (NpcCombatAction action : rule.actions()) {
+                if (action.type() == NpcCombatActionType.IGNORE_TARGET || action.type() == NpcCombatActionType.END_COMBAT) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Patrol and farming wait for a fight to end, so a phase that never drops an unreachable enemy stops the job.
+    public static boolean jobFreezesInAdvancedPhase(NpcJobSettings jobs, NpcCombatMode combatMode,
+                                                    NpcAdvancedCombat advanced) {
+        boolean jobPausesForFights = jobs.jobType() == NpcJobType.PATROL || jobs.jobType() == NpcJobType.FARMING;
+        return jobPausesForFights && combatMode == NpcCombatMode.ADVANCED
+                && !advancedPhasesWithoutSafetyNet(advanced).isEmpty();
     }
 
     // A flat shape (min Y == max Y) with Ignore height off: nothing can spawn in a one-block plane.
@@ -229,6 +303,24 @@ public final class NpcWarnings {
             out.add(new NpcWarning(NpcWarning.Id.ADVANCED_MISSING_ATTACK, NpcWarning.Severity.WARNING,
                     "An advanced-combat rule uses an attack that isn't in the attack library — that action "
                             + "will do nothing. Add the attack or fix the name."));
+        }
+        if (npc.combat().combatMode() == NpcCombatMode.ADVANCED && advancedMissingPhase(npc.combat().advanced())) {
+            out.add(new NpcWarning(NpcWarning.Id.ADVANCED_MISSING_PHASE, NpcWarning.Severity.WARNING,
+                    "An advanced-combat rule goes to a phase this NPC doesn't have — that action will do "
+                            + "nothing. Pick an existing phase."));
+        }
+        if (npc.combat().combatMode() == NpcCombatMode.ADVANCED
+                && !advancedUnreachablePhases(npc.combat().advanced()).isEmpty()) {
+            out.add(new NpcWarning(NpcWarning.Id.ADVANCED_PHASE_UNREACHABLE, NpcWarning.Severity.WARNING,
+                    "Advanced-combat phases never switched to, so their rules never run: "
+                            + phaseNames(advancedUnreachablePhases(npc.combat().advanced()))
+                            + ". Add a switch line or a Go to phase action."));
+        }
+        if (jobFreezesInAdvancedPhase(npc.jobs(), npc.combat().combatMode(), npc.combat().advanced())) {
+            out.add(new NpcWarning(NpcWarning.Id.ADVANCED_PHASE_FREEZES_JOB, NpcWarning.Severity.WARNING,
+                    "Job with advanced-combat phases that have the safety net off and no Ignore target rule ("
+                            + phaseNames(advancedPhasesWithoutSafetyNet(npc.combat().advanced()))
+                            + ") — an enemy it can't reach stops its job for good."));
         }
         if (areaTetherWithoutNaturalSpawn(npc.spawn())) {
             out.add(new NpcWarning(NpcWarning.Id.AREA_TETHER_WITHOUT_NATURAL_SPAWN, NpcWarning.Severity.WARNING,

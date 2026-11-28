@@ -47,6 +47,12 @@ public interface NpcInstance {
     // The NPC's current combat target, or null when it isn't fighting.
     LivingEntity combatTarget();
 
+    // The advanced-combat phase running now (the start phase outside a fight), or "" in simple combat.
+    String activeCombatPhase();
+
+    // Switches the running advanced-combat phase; false when the NPC has no phase with that id.
+    boolean setActiveCombatPhase(String phaseId);
+
     // The range the NPC is currently fighting at (which weapon it is showing). CLOSE while idle.
     NpcAttackRange activeAttackRange();
 

@@ -104,6 +104,9 @@ public final class NpcValidation {
     public static final int MAX_COMBAT_ATTACKS_GUI = 32;
     public static final int MAX_COMBAT_CONDITIONS_GUI = 12;
     public static final int MAX_COMBAT_ACTIONS_GUI = 16;
+    public static final int MAX_COMBAT_PHASES_GUI = 12;
+    public static final int MAX_PHASE_SWITCHES_GUI = 24;
+    public static final int MAX_PHASE_NAME_LENGTH = 24;
     public static final int MIN_FLEE_SECONDS = 1;
     public static final int MAX_FLEE_SECONDS = 1000;
     public static final int MIN_FLEE_DISTANCE = 1;

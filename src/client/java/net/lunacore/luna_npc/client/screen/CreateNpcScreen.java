@@ -1972,7 +1972,7 @@ public class CreateNpcScreen extends LunaScreen {
     }
 
     private void setCombatAdvancedView(boolean advanced) {
-        if (advanced && advancedCombat.rules().isEmpty()) {
+        if (advanced && advancedCombat.allRules().isEmpty()) {
             seedNavHoldRule();
         }
         combatAdvancedView = advanced;
@@ -2019,11 +2019,11 @@ public class CreateNpcScreen extends LunaScreen {
     }
 
     private Component combatRulesLabel() {
-        return Component.translatable("gui.luna_npc.create_npc.combat_edit_rules", advancedCombat.rules().size());
+        return Component.translatable("gui.luna_npc.create_npc.combat_edit_rules", advancedCombat.allRules().size());
     }
 
     private void openCombatEditor() {
-        Minecraft.getInstance().setScreenAndShow(new CombatGraphScreen(this, advancedCombat,
+        Minecraft.getInstance().setScreenAndShow(new CombatGraphScreen(this, advancedCombat, jobSettings,
                 updated -> advancedCombat = updated));
     }
 
@@ -4283,6 +4283,10 @@ public class CreateNpcScreen extends LunaScreen {
                 combatAdvancedView ? NpcCombatMode.ADVANCED : NpcCombatMode.SIMPLE,
                 parsedSeconds(unreachableGiveUpText))) {
             jobWarnings.add(Component.translatable("gui.luna_npc.create_npc.unreachable_off_warning"));
+        }
+        if (NpcWarnings.jobFreezesInAdvancedPhase(jobSettings,
+                combatAdvancedView ? NpcCombatMode.ADVANCED : NpcCombatMode.SIMPLE, advancedCombat)) {
+            jobWarnings.add(Component.translatable("gui.luna_npc.create_npc.advanced_phase_freezes_warning"));
         }
         drawWarningStack(graphics, leftX, stackBottom, jobWarnings);
     }

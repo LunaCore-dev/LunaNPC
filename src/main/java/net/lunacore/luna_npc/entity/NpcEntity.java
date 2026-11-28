@@ -452,6 +452,22 @@ public class NpcEntity extends Mannequin implements net.lunacore.luna_npc.api.Np
     }
 
     @Override
+    public String activeCombatPhase() {
+        if (combatSettings.combatMode() != net.lunacore.luna_npc.api.NpcCombatMode.ADVANCED) {
+            return "";
+        }
+        return combatController.advancedEngine().activePhaseId();
+    }
+
+    @Override
+    public boolean setActiveCombatPhase(String phaseId) {
+        if (combatSettings.combatMode() != net.lunacore.luna_npc.api.NpcCombatMode.ADVANCED) {
+            return false;
+        }
+        return combatController.advancedEngine().goToPhase(phaseId);
+    }
+
+    @Override
     public net.minecraft.world.entity.LivingEntity combatTarget() {
         return combatController.target();
     }
