@@ -268,7 +268,9 @@ public final class AdvancedCombatEngine {
         if (primary == null) {
             return null;
         }
-        int stuckTicks = controller.chaseProgress().update(npc, primary, canHitNow(advanced, primary));
+        double reach = strikeReach(advanced);
+        int stuckTicks = controller.chaseProgress().update(npc, primary,
+                npc.hasLineOfSight(primary) && npc.distanceTo(primary) <= reach, reach);
         NpcCombatPhase phase = advanced.phase(activePhaseId);
         if (phase == null || !phase.safetyNetOn() || stuckTicks < phase.safetyNetSeconds() * 20) {
             return primary;
@@ -278,21 +280,19 @@ public final class AdvancedCombatEngine {
     }
 
     // Only melee has a short reach; projectiles, beams and blasts land anywhere in the bubble the NPC can see.
-    private boolean canHitNow(NpcAdvancedCombat advanced, LivingEntity target) {
-        if (!npc.hasLineOfSight(target)) {
-            return false;
-        }
+    // The farthest the NPC can hit from: unlimited with any non-melee attack (or none defined), else its longest melee reach.
+    private static double strikeReach(NpcAdvancedCombat advanced) {
         if (advanced.attackLibrary().isEmpty()) {
-            return true;
+            return Double.MAX_VALUE;
         }
         double reach = 0.0;
         for (NpcCombatAttack attack : advanced.attackLibrary()) {
             if (attack.kind() != NpcCombatAttackKind.MELEE) {
-                return true;
+                return Double.MAX_VALUE;
             }
             reach = Math.max(reach, Math.max(1.0, attack.range()));
         }
-        return npc.distanceTo(target) <= reach;
+        return reach;
     }
 
     private boolean withinEngagement(LivingEntity entity) {

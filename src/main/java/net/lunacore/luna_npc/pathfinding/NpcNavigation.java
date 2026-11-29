@@ -63,6 +63,7 @@ public class NpcNavigation {
     // How far the 3D planner may nudge the start/goal onto a cell the whole body actually fits in
     // (the NPC hugging a wall, or the target sitting in a block or a step above the water).
     private static final int START_SNAP_RADIUS = 3;
+    private static final double STRIKE_FEET_SUBMERSION = 0.5;
     private static final int GOAL_SNAP_RADIUS = 6;
     // A repeated moveTo toward a target this close to the current one continues the same trip (a chase
     // re-issuing its goal) and keeps what the trip learned; the route is only rebuilt once the goal has
@@ -169,6 +170,11 @@ public class NpcNavigation {
 
     public boolean hasFullPath() {
         return path != null && path.reachedGoal();
+    }
+
+    // Where the full path under way ends; null without one.
+    public Vec3 fullPathEnd() {
+        return hasFullPath() && !path.waypoints().isEmpty() ? path.waypoints().getLast() : null;
     }
 
     // True while a full path still has ground to cover, so standing at its end (or being shoved there) is not.
@@ -499,14 +505,17 @@ public class NpcNavigation {
         if (startPos == null) {
             startPos = ePos;
         }
-        double goalY = water ? swimGoalY(preference, target) : flightGoalY(preference, target);
+        // A scripted (combat) trip close to its goal is a strike: it may end at the surface beside a swimmer.
+        boolean striking = water && scripted && horizontalDistanceTo(target) <= APPROACH_DISTANCE;
+        double goalY = water ? swimGoalY(preference, target, striking) : flightGoalY(preference, target);
         BlockPos goalHint = new BlockPos(Mth.floor(target.x), Mth.floor(goalY), Mth.floor(target.z));
         BlockPos goalPos = world.snapToOpen(goalHint.getX(), goalHint.getY(), goalHint.getZ(),
-                GOAL_SNAP_RADIUS);
+                GOAL_SNAP_RADIUS, !striking);
         // The preferred depth is measured in the NPC's own column, which says nothing about a goal in another
         // pool (or when the NPC is out of the water), so the target's own spot is the fallback.
         if (goalPos == null) {
-            goalPos = world.snapToOpen(Mth.floor(target.x), Mth.floor(target.y), Mth.floor(target.z), GOAL_SNAP_RADIUS);
+            goalPos = world.snapToOpen(Mth.floor(target.x), Mth.floor(target.y), Mth.floor(target.z), GOAL_SNAP_RADIUS,
+                    !striking);
         }
         if (goalPos == null) {
             return false;
@@ -523,20 +532,27 @@ public class NpcNavigation {
     // horizontal gap, then within combat range leaves that depth to meet the target's — anywhere in
     // the water when it may leave its depth (unfixed), only within the tolerance band around the
     // preferred depth when it holds it (fixed). Never so shallow that its body breaks the surface.
-    private double swimGoalY(NpcHeightPreference preference, Vec3 targetPos) {
+    private double swimGoalY(NpcHeightPreference preference, Vec3 targetPos, boolean striking) {
         if (horizontalDistanceTo(targetPos) > APPROACH_DISTANCE) {
             return preferredSwimY();
         }
-        return giveWaySwimY(preference, targetPos.y);
+        return giveWaySwimY(preference, targetPos.y, striking);
     }
 
-    private double giveWaySwimY(NpcHeightPreference preference, double targetY) {
+    private double giveWaySwimY(NpcHeightPreference preference, double targetY, boolean striking) {
         double desired = targetY;
         if (preference.fixed()) {
             double preferredY = waterColumnSurface() - entity.effectiveWaterDepth();
             desired = Mth.clamp(targetY, preferredY - preference.range(), preferredY + preference.range());
         }
-        return clampToWaterColumn(desired);
+        return striking ? clampForStrike(desired) : clampToWaterColumn(desired);
+    }
+
+    // Striking may break the surface, like a shark at a swimmer, as long as the feet stay in the water.
+    private double clampForStrike(double desired) {
+        double floor = waterColumnFloor() + 0.2;
+        double ceiling = waterColumnSurface() - STRIKE_FEET_SUBMERSION;
+        return ceiling < floor ? floor : Mth.clamp(desired, floor, ceiling);
     }
 
     // The depth a water NPC holds while standing its ground against a combat target — the very same
@@ -544,7 +560,7 @@ public class NpcNavigation {
     // just carried it. Without this a swimmer that stops chasing (target within reach) drifts back
     // to its preferred depth and ends up fighting from underneath the target.
     public double combatSwimY(Vec3 combatTargetPos) {
-        return giveWaySwimY(entity.effectiveHeightPreference(true), combatTargetPos.y);
+        return giveWaySwimY(entity.effectiveHeightPreference(true), combatTargetPos.y, true);
     }
 
     // The altitude a flyer holds while hovering against a combat target — the same give-way rule the
@@ -566,7 +582,7 @@ public class NpcNavigation {
     }
 
     // The cell a water NPC strikes from: one block out from the target in the nearest cardinal
-    // direction whose water fits the whole body, at the target's depth. Null if no side cell fits.
+    // direction the body can swim into at the target's depth (breaking the surface if needed). Null if none.
     public Vec3 waterCombatStandoff(LivingEntity prey) {
         double fightY = combatSwimY(prey.position());
         int cellY = Mth.floor(fightY);
@@ -576,7 +592,7 @@ public class NpcNavigation {
         double bestDistanceSq = Double.MAX_VALUE;
         for (Direction direction : Direction.Plane.HORIZONTAL) {
             BlockPos cell = preyCell.relative(direction);
-            if (!world.fits(cell.getX(), cellY, cell.getZ())
+            if (!world.canPass(cell.getX(), cellY, cell.getZ())
                     || !entity.level().getFluidState(new BlockPos(cell.getX(), cellY, cell.getZ()))
                             .is(FluidTags.WATER)) {
                 continue;

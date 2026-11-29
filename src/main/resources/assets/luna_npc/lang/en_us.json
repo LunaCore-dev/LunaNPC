@@ -1244,6 +1244,7 @@
   "gui.luna_npc.create_route.create": "Create",
   "gui.luna_npc.create_npc.chunk_loader": "Chunk Loader",
   "gui.luna_npc.create_npc.chunk_loader.tooltip": "Keeps the chunks around this NPC loaded while it lives, so it keeps walking (a patrol, a bodyguard) with no player nearby. Each loader keeps about 3x3 chunks running, so use it only where needed.",
+  "gui.luna_npc.create_npc.water_drown_warning": "⚠ Moves in water but Can drown is on — after 15 s under water it starts drowning. Turn off Can drown in the Traits tab.",
   "gui.luna_npc.create_npc.chunk_loader_natural_warning": "⚠ Chunk Loader with natural spawning on — every wild copy keeps its own chunks loaded, so the server load grows with the population.",
   "gui.luna_npc.create_npc.job_type.patrol": "Patrol",
   "gui.luna_npc.create_npc.job_type.bodyguard": "Bodyguard",

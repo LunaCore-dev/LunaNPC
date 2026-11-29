@@ -68,6 +68,8 @@ public record NpcWarning(Id id, Severity severity, String message) {
         JOB_BODYGUARD_RETREAT_TOO_CLOSE,
         // Chunk loader on a natural spawn: every wild copy loads its own chunks.
         CHUNK_LOADER_NATURAL_SPAWN,
+        // Water movement with Can drown on: it runs out of air in its own medium and drowns.
+        WATER_MOVER_DROWNS,
 
         // ---- Soft zone warning (NpcZone.warnings()) ----
         // A flat shape (min Y == max Y) with Ignore height off: nothing can spawn in a 1-block plane.

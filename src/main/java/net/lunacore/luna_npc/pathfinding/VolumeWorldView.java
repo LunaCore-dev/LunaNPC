@@ -210,7 +210,12 @@ public class VolumeWorldView {
     // stand in a solid block or a step above the water) onto a genuinely occupiable cell. Null when
     // nothing within range fits.
     public BlockPos snapToOpen(int x, int y, int z, int radius) {
-        if (fits(x, y, z)) {
+        return snapToOpen(x, y, z, radius, true);
+    }
+
+    // As above; with restful off any cell the body can pass counts (a strike spot at the surface).
+    public BlockPos snapToOpen(int x, int y, int z, int radius, boolean restful) {
+        if (restful ? fits(x, y, z) : canPass(x, y, z)) {
             return new BlockPos(x, y, z);
         }
         for (int r = 1; r <= radius; r++) {
@@ -225,7 +230,7 @@ public class VolumeWorldView {
                         if (Math.max(Math.abs(dx), Math.max(Math.abs(dy), Math.abs(dz))) != r) {
                             continue;
                         }
-                        if (fits(x + dx, y + dy, z + dz)) {
+                        if (restful ? fits(x + dx, y + dy, z + dz) : canPass(x + dx, y + dy, z + dz)) {
                             return new BlockPos(x + dx, y + dy, z + dz);
                         }
                     }

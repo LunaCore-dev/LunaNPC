@@ -269,6 +269,7 @@ public class CreateNpcScreen extends LunaScreen {
     private static final Component LABEL_FLIGHT_HEIGHT = Component.translatable("gui.luna_npc.create_npc.flight_height");
     private static final Component LABEL_WATER_DEPTH = Component.translatable("gui.luna_npc.create_npc.water_depth");
     private static final Component KNOCKBACK_WARNING = Component.translatable("gui.luna_npc.create_npc.knockback_warning");
+    private static final Component WATER_DROWN_WARNING = Component.translatable("gui.luna_npc.create_npc.water_drown_warning");
     private static final int WARNING_COLOR = 0xFFE33B3B;
     private static final int SUMMARY_ROW = 11;
     private static final int SUMMARY_FILL = 0x40000000;
@@ -3902,6 +3903,9 @@ public class CreateNpcScreen extends LunaScreen {
                 columnLabel(graphics, LABEL_EDIT_ACCESS, l2, colRowY(4), COL2_LABEL_MAX);
             }
             case MOVEMENT -> {
+                if (NpcWarnings.waterMoverDrowns(movementType, canDrown)) {
+                    drawWarningStack(graphics, leftX, List.of(WATER_DROWN_WARNING));
+                }
                 int l1 = rightX + COL1_LABEL_X;
                 int l2 = rightX + COL2_LABEL_X;
                 columnLabel(graphics, LABEL_MOVEMENT_TYPE, l1, colRowY(0), COL1_LABEL_MAX);
@@ -3949,9 +3953,15 @@ public class CreateNpcScreen extends LunaScreen {
                     columnLabel(graphics, LABEL_FLEE_TIME, l1, colRowY(7), COL1_LABEL_MAX);
                     columnLabel(graphics, LABEL_FLEE_DISTANCE, l2, colRowY(7), COL2_LABEL_MAX);
                 }
+                List<Component> traitWarnings = new ArrayList<>();
                 if (NpcWarnings.chunkLoaderOnNaturalSpawn(chunkLoader, spawnSettings)) {
-                    drawWarningStack(graphics, leftX, List.of(
-                            Component.translatable("gui.luna_npc.create_npc.chunk_loader_natural_warning")));
+                    traitWarnings.add(Component.translatable("gui.luna_npc.create_npc.chunk_loader_natural_warning"));
+                }
+                if (NpcWarnings.waterMoverDrowns(movementType, canDrown)) {
+                    traitWarnings.add(WATER_DROWN_WARNING);
+                }
+                if (!traitWarnings.isEmpty()) {
+                    drawWarningStack(graphics, leftX, traitWarnings);
                 }
             }
             case NAVIGATION -> {

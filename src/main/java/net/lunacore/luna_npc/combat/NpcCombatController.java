@@ -123,6 +123,7 @@ public class NpcCombatController {
     private int targetOutOfReachTicks;
     private final ChaseProgressTracker chaseProgress = new ChaseProgressTracker();
     private int outOfDepthBandTicks;
+    private int targetOutOfWaterTicks;
     // A melee blow in flight: the swing has played and the damage lands when the countdown reaches zero
     // (the swing's peak). -1 = nothing pending. Cleared if the target is dropped mid-swing.
     private int pendingMeleeTicks = -1;
@@ -257,7 +258,13 @@ public class NpcCombatController {
     // standing on the beach. Like a real fish, dry land is simply out of its world. Ground and air
     // NPCs have no such restriction.
     private boolean inReachableMedium(LivingEntity candidate) {
-        return !isWaterMover() || candidate.isInWater();
+        return !isWaterMover() || candidate.isInWater() || floatsOnWater(candidate);
+    }
+
+    // A swimmer riding the surface has its feet on top of the water, which vanilla does not count as in it.
+    private static boolean floatsOnWater(LivingEntity candidate) {
+        BlockPos below = BlockPos.containing(candidate.getX(), candidate.getY() - 0.2, candidate.getZ());
+        return candidate.level().getFluidState(below).is(net.minecraft.tags.FluidTags.WATER);
     }
 
     // Players in creative or spectator are out of the fight entirely — the NPC never targets or keeps
@@ -279,6 +286,12 @@ public class NpcCombatController {
             return inMeleeStrikePosition(combat.melee(), distance);
         }
         return false;
+    }
+
+    // The farthest the NPC can hit from: its ranged aggro range when it shoots, else its melee reach.
+    private double strikeReach(NpcCombatSettings combat) {
+        double reach = combat.melee().enabled() ? Math.max(MIN_MELEE_REACH, combat.melee().range()) : 0.0;
+        return combat.ranged().enabled() ? Math.max(reach, Math.max(1.0F, combat.aggroRange())) : reach;
     }
 
     private boolean isWaterMover() {
@@ -444,6 +457,7 @@ public class NpcCombatController {
             targetOutOfReachTicks = 0;
             chaseProgress.reset();
             outOfDepthBandTicks = 0;
+            targetOutOfWaterTicks = 0;
             forcedRange = null;
             // Drop whatever the NPC was doing (a wander stroll, a job route, an old chase) the instant it
             // engages, so combat takes over now instead of drifting toward the stale goal until the next
@@ -556,9 +570,16 @@ public class NpcCombatController {
         if ((!melee && !ranged) || target.isRemoved() || target.isDeadOrDying()
                 || target.level() != entity.level()
                 || entity.distanceTo(target) > Math.max(1.0F, combat.aggroRange())
-                || !inReachableMedium(target)
                 || isIgnoredPlayer(target)
                 || isStalePlayerReference(target)) {
+            clearTarget();
+            return;
+        }
+        // A target swimming at the surface bobs in and out of the water, so a swimmer lets go of it only after
+        // it stayed out for the grace period.
+        if (inReachableMedium(target)) {
+            targetOutOfWaterTicks = 0;
+        } else if (++targetOutOfWaterTicks > OUT_OF_DEPTH_GRACE_TICKS) {
             clearTarget();
             return;
         }
@@ -629,7 +650,7 @@ public class NpcCombatController {
     // Without this an enemy sealed in a cave held the NPC, and any job it was doing, in place for good.
     private boolean droppedAsUnreachable(NpcCombatSettings combat) {
         int stuckTicks = chaseProgress.update(entity, target,
-                isTargetInAttackRange(combat, entity.distanceTo(target)));
+                isTargetInAttackRange(combat, entity.distanceTo(target)), strikeReach(combat));
         int limitTicks = combat.unreachableGiveUpSeconds() * 20;
         if (limitTicks <= 0 || stuckTicks < limitTicks) {
             return false;

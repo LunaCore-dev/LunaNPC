@@ -41,6 +41,11 @@ public final class NpcWarnings {
     }
 
     // Knockback set negative: hits pull the target toward the NPC instead of away.
+    // Water movement with Can drown on: it runs out of air in its own medium and drowns.
+    public static boolean waterMoverDrowns(String movementType, boolean canDrown) {
+        return "water".equals(movementType) && canDrown;
+    }
+
     public static boolean negativeKnockback(float knockback) {
         return knockback < 0.0F;
     }
@@ -378,6 +383,11 @@ public final class NpcWarnings {
             out.add(new NpcWarning(NpcWarning.Id.JOB_BODYGUARD_RETREAT_TOO_CLOSE, NpcWarning.Severity.WARNING,
                     "Bodyguard retreat distance is no wider than its stay radius — it drops every fight right "
                             + "away."));
+        }
+        if (waterMoverDrowns(npc.movement().movementType(), npc.traits().canDrown())) {
+            out.add(new NpcWarning(NpcWarning.Id.WATER_MOVER_DROWNS, NpcWarning.Severity.WARNING,
+                    "Moves in water but can drown — after 15 s under water it starts drowning. Turn off Can "
+                            + "drown in the Traits tab."));
         }
         if (chunkLoaderOnNaturalSpawn(npc.traits().chunkLoader(), npc.spawn())) {
             out.add(new NpcWarning(NpcWarning.Id.CHUNK_LOADER_NATURAL_SPAWN, NpcWarning.Severity.WARNING,

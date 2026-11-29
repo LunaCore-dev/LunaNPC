@@ -45,6 +45,7 @@ public final class LunaNpcTestMod implements ModInitializer {
                         .then(Commands.literal("advancedboss").executes(context -> run(context.getSource(), AdvancedBossSetups::setUp)))
                         .then(Commands.literal("fights").executes(context -> run(context.getSource(), FightSetups::setUp)))
                         .then(Commands.literal("navswitch").executes(context -> run(context.getSource(), MovementSwitchSetups::setUp)))
+                        .then(Commands.literal("mediumfights").executes(context -> run(context.getSource(), MediumFightSetups::setUp)))
                         .then(Commands.literal("swimcourse").executes(context -> run(context.getSource(), SwimCourseSetups::setUp)))
                         .then(Commands.literal("sizefights").executes(context -> run(context.getSource(), SizeFightSetups::setUp)))
                         .then(Commands.literal("navcourse").executes(context -> run(context.getSource(), NavCourseSetups::setUp))
