@@ -45,7 +45,7 @@ final class AdvancedPhaseSetups {
         guard.setAdvancedCombat(guardAndEnraged(10, 0));
         guard.setJobs(patrol);
         TestNpcs.spawn(level, guard, layout.ground(level, 10, -8));
-        TestNpcs.report(source, guard, "Guard (10 s net) drops the sealed villager and patrols; below 50 % HP it "
+        TestNpcs.report(source, guard, "chases; Guard (10 s net) drops the sealed villager and patrols; below 50 % HP it "
                 + "switches to Enraged (net off) and holds its target.");
 
         NpcDefinition noNet = TestNpcs.define(source.getServer(), "TestAdvNoNet");
@@ -63,7 +63,7 @@ final class AdvancedPhaseSetups {
 
         NpcDefinition legacy = TestNpcs.define(source.getServer(), "TestAdvLegacy");
         legacy.setAdvancedCombat(new NpcAdvancedCombat(true, 24.0F, List.of(SLASH), List.of(
-                rule(NpcCombatTriggerType.INTERVAL, 1.0F, 0.0F, attack()))));
+                AdvancedBossSetups.chase(), rule(NpcCombatTriggerType.INTERVAL, 1.0F, 0.0F, attack()))));
         legacy.setJobs(patrol);
         TestNpcs.spawn(level, legacy, layout.ground(level, 18, -8));
         TestNpcs.report(source, legacy, "old flat setup (no phases): loads as phase Main with the 10 s net.");
@@ -97,7 +97,8 @@ final class AdvancedPhaseSetups {
         NpcPhaseSwitch belowHalf = new NpcPhaseSwitch("", new NpcCombatTrigger(NpcCombatTriggerType.ON_HP_CROSSES,
                 0.0F, 50.0F, ""), List.of(), "enraged");
         return NpcAdvancedCombat.defaults().withEnabled(true).withAttackLibrary(List.of(SLASH))
-                .withPhases(List.of(guard, enraged)).withStartPhaseId("guard").withPhaseSwitches(List.of(belowHalf));
+                .withPhases(List.of(guard, enraged)).withStartPhaseId("guard").withPhaseSwitches(List.of(belowHalf))
+                .withSharedRules(List.of(AdvancedBossSetups.chase()));
     }
 
     private static NpcAdvancedCombat goToPhase() {

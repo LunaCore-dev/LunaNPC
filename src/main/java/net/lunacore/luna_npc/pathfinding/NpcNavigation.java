@@ -30,6 +30,7 @@ import net.lunacore.luna_npc.npc.NpcValidation;
 // when allowed to leave the depth, within the tolerance band when holding it.
 public class NpcNavigation {
 
+    private static final double PATH_END_REACHED_SQ = 1.5 * 1.5;
     private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
 
     private static final double ARRIVE_DISTANCE = 1.5;
@@ -156,6 +157,17 @@ public class NpcNavigation {
 
     public boolean hasFullPath() {
         return path != null && path.reachedGoal();
+    }
+
+    // True while a full path still has ground to cover, so standing at its end (or being shoved there) is not.
+    public boolean walkingFullPath(Vec3 position) {
+        if (!hasFullPath() || path.waypoints().isEmpty()) {
+            return false;
+        }
+        Vec3 end = path.waypoints().getLast();
+        double dx = end.x - position.x;
+        double dz = end.z - position.z;
+        return dx * dx + dz * dz > PATH_END_REACHED_SQ;
     }
 
     // Briefly releases the locomotion inputs so knockback (either direction) is not immediately

@@ -27,10 +27,11 @@ import org.slf4j.LoggerFactory;
 // feature (see CLAUDE.md).
 public final class LunaNpcTestMod implements ModInitializer {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger("LunaNPC-Test");
+    static final Logger LOGGER = LoggerFactory.getLogger("LunaNPC-Test");
 
     @Override
     public void onInitialize() {
+        FightTracker.register();
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> dispatcher.register(
                 Commands.literal("lunatest")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -40,6 +41,13 @@ public final class LunaNpcTestMod implements ModInitializer {
                         .then(Commands.literal("advancedphases").executes(context -> run(context.getSource(), AdvancedPhaseSetups::setUp)))
                         .then(Commands.literal("access").executes(context -> run(context.getSource(), AccessSetups::setUp)))
                         .then(Commands.literal("skin").executes(context -> run(context.getSource(), SkinSetups::setUp)))
+                        .then(Commands.literal("advancedboss").executes(context -> run(context.getSource(), AdvancedBossSetups::setUp)))
+                        .then(Commands.literal("fights").executes(context -> run(context.getSource(), FightSetups::setUp)))
+                        .then(Commands.literal("track")
+                                .then(Commands.literal("stop").executes(context -> run(context.getSource(), FightTracker::stop)))
+                                .then(Commands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 600))
+                                        .executes(context -> run(context.getSource(), source -> FightTracker.start(source,
+                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(context, "seconds"))))))
                         .then(Commands.literal("status").executes(context -> run(context.getSource(), LunaNpcTestMod::status)))
                         .then(Commands.literal("clear").executes(context -> run(context.getSource(), LunaNpcTestMod::clear)))));
     }

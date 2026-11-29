@@ -21,7 +21,7 @@ public final class ChaseProgressTracker {
     public int update(NpcEntity npc, LivingEntity target, boolean canHitNow) {
         double distance = npc.distanceTo(target);
         // A detour around a wall first leads away from the target, so walking a full route counts too.
-        boolean walkingFullRoute = npc.navigation().hasFullPath()
+        boolean walkingFullRoute = npc.navigation().walkingFullPath(npc.position())
                 && npc.getDeltaMovement().horizontalDistanceSqr() > MOVING_SPEED_SQ;
         if (canHitNow || walkingFullRoute || distance < closestDistance - CHASE_PROGRESS_BLOCKS) {
             closestDistance = Math.min(closestDistance, distance);
