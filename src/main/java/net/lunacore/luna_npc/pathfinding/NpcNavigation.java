@@ -64,6 +64,7 @@ public class NpcNavigation {
     // (the NPC hugging a wall, or the target sitting in a block or a step above the water).
     private static final int START_SNAP_RADIUS = 3;
     private static final double STRIKE_FEET_SUBMERSION = 0.5;
+    private static final int CRUISE_SCAN_BLOCKS = 128;
     private static final int GOAL_SNAP_RADIUS = 6;
     // A repeated moveTo toward a target this close to the current one continues the same trip (a chase
     // re-issuing its goal) and keeps what the trip learned; the route is only rebuilt once the goal has
@@ -627,11 +628,31 @@ public class NpcNavigation {
         return Math.max(1.0, entity.getBbHeight());
     }
 
-    // A flyer's cruising altitude: its flight height above the terrain beneath it.
+    // A flyer's cruising altitude: its flight height above the floor beneath it, kept under any ceiling above it
+    // (a cave or a hall), where the heightmap would point at the open sky over the roof.
     private double flightCruiseY() {
-        int groundY = entity.level().getHeight(Heightmap.Types.MOTION_BLOCKING,
-                Mth.floor(entity.getX()), Mth.floor(entity.getZ()));
-        return groundY + entity.effectiveFlightHeight();
+        Level level = entity.level();
+        BlockPos.MutableBlockPos cursor = entity.blockPosition().mutable();
+        int floorY = Integer.MIN_VALUE;
+        for (int down = 0; down <= CRUISE_SCAN_BLOCKS && cursor.getY() > level.getMinY(); down++) {
+            cursor.move(0, -1, 0);
+            if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) {
+                floorY = cursor.getY() + 1;
+                break;
+            }
+        }
+        if (floorY == Integer.MIN_VALUE) {
+            floorY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, Mth.floor(entity.getX()), Mth.floor(entity.getZ()));
+        }
+        double cruise = floorY + entity.effectiveFlightHeight();
+        cursor.set(entity.getX(), entity.getY() + entity.getBbHeight(), entity.getZ());
+        for (int up = 0; up <= entity.effectiveFlightHeight() && cursor.getY() < cruise + entity.getBbHeight(); up++) {
+            if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) {
+                return Math.max(floorY, Math.min(cruise, cursor.getY() - entity.getBbHeight() - 0.1));
+            }
+            cursor.move(0, 1, 0);
+        }
+        return cruise;
     }
 
     // Where a flyer wants to float when idle: its cruising altitude above the terrain below it.

@@ -247,9 +247,11 @@ public class VolumeWorldView {
         for (int i = 0; i <= steps; i++) {
             double t = (double) i / steps;
             int x = Mth.floor(Mth.lerp(t, from.getX(), to.getX()) + 0.5);
-            int y = Mth.floor(Mth.lerp(t, from.getY(), to.getY()) + 0.5);
+            double height = Mth.lerp(t, from.getY(), to.getY());
+            int y = Mth.floor(height);
             int z = Mth.floor(Mth.lerp(t, from.getZ(), to.getZ()) + 0.5);
-            if (!fits(x, y, z)) {
+            // Between two cell heights the body spans both, so a slope through a tight hole is not clear.
+            if (!fits(x, y, z) || (height - y > 1.0E-3 && !fits(x, y + 1, z))) {
                 return false;
             }
         }

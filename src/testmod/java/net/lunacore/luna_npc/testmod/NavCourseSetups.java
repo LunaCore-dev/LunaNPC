@@ -129,6 +129,21 @@ final class NavCourseSetups {
                         npc -> npc.setMovement(npc.movement().withMovementType("air").withFlightHeight(3)), b -> {
                     b.wallAcross(OBSTACLE, 8, stone);
                 }),
+                new Lane("TestCourseCave", "flyer (height 6) under a 4-high roof: threads a 2x2 hole in a wall.",
+                        npc -> npc.setMovement(npc.movement().withMovementType("air").withFlightHeight(6)), b -> {
+                    for (int forward = 0; forward < LENGTH; forward++) {
+                        for (int across = 0; across < LANE_WIDTH; across++) {
+                            b.set(forward, across, 4, Blocks.STONE.defaultBlockState());
+                        }
+                    }
+                    b.wallAcross(OBSTACLE, 4, Blocks.STONE.defaultBlockState());
+                    b.hole(OBSTACLE, 3, 2, 1, 2);
+                }),
+                new Lane("TestCourseBigFly", "size 2 flyer over the 8-high wall.",
+                        npc -> {
+                            npc.setMovement(npc.movement().withMovementType("air").withFlightHeight(3));
+                            npc.setModelSettings(npc.modelSettings().withSize(2.0F));
+                        }, b -> b.wallAcross(OBSTACLE, 8, Blocks.STONE.defaultBlockState())),
                 new Lane("TestCourseMagma", "avoids magma: one clean block crosses the magma strip.",
                         npc -> npc.setMovement(npc.movement().withAvoidedBlocks(List.of("minecraft:magma_block"))),
                         b -> {
