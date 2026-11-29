@@ -14,6 +14,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.Vec3;
 import net.lunacore.luna_npc.api.LunaNpcApi;
 import net.lunacore.luna_npc.api.NpcDefinition;
 import net.lunacore.luna_npc.api.NpcJobSettings;
@@ -54,6 +55,15 @@ final class NavCourseSetups {
         BlockPos at(int forward, int across, int up) {
             BlockPos column = BlockPos.containing(layout.at(forward + 0.5, laneSide + across + 0.5));
             return new BlockPos(column.getX(), floorY + up, column.getZ());
+        }
+
+        // The side a block faces when it faces back down the lane, toward the start.
+        Direction facingStart() {
+            Vec3 forward = layout.at(1, 0).subtract(layout.at(0, 0));
+            if (Math.abs(forward.x) > Math.abs(forward.z)) {
+                return forward.x > 0 ? Direction.WEST : Direction.EAST;
+            }
+            return forward.z > 0 ? Direction.NORTH : Direction.SOUTH;
         }
 
         void set(int forward, int across, int up, BlockState state) {
@@ -236,7 +246,7 @@ final class NavCourseSetups {
 
     private static void doorWall(Builder builder) {
         builder.wallAcross(OBSTACLE, 3, Blocks.STONE.defaultBlockState());
-        BlockState door = Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.FACING, Direction.NORTH);
+        BlockState door = Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.FACING, builder.facingStart());
         builder.set(OBSTACLE, 4, 0, door.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER));
         builder.set(OBSTACLE, 4, 1, door.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
     }

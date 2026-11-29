@@ -202,8 +202,11 @@ public final class NpcSpawner {
             if (chosen == null || visibleToAnyPlayer(level, chosen.placePos())) {
                 continue;
             }
+            if (spawnNpc(level, chosen.npc(), chosen.placePos(), random.nextFloat() * 360.0F,
+                    EntitySpawnReason.NATURAL) == null) {
+                continue;
+            }
             stat(chosen.npc().movement().movementType(), 2);
-            spawnNpc(level, chosen.npc(), chosen.placePos(), random.nextFloat() * 360.0F, EntitySpawnReason.NATURAL);
             nearbyCounts.merge(chosen.npc().lunaId(), 1, Integer::sum);
         }
     }

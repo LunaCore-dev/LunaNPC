@@ -117,37 +117,8 @@ public class CombatGraphScreen extends LunaScreen {
         this.switches = new ArrayList<>(advanced.phaseSwitches());
         this.switchCard = new CombatSwitchCard(advanced.switchGraphX(), advanced.switchGraphY());
         this.startPhaseId = advanced.startPhaseId();
-        placeEmptyFramesApart();
-    }
-
-    // Setups from before phases keep their old canvas positions, so lay out empty frames that would overlap.
-    private void placeEmptyFramesApart() {
-        CombatRuleGraphWidget probe = new CombatRuleGraphWidget(0, 0, 1, 1, frames, switchCard, () -> startPhaseId,
-                () -> {
-                });
-        for (int i = 0; i < frames.size(); i++) {
-            CombatFrame frame = frames.get(i);
-            if (!frame.rules.isEmpty() || !overlapsAnother(probe, i)) {
-                continue;
-            }
-            int[] spot = probe.newFramePosition();
-            frame.anchorX = spot[0];
-            frame.anchorY = spot[1];
-        }
-    }
-
-    private boolean overlapsAnother(CombatRuleGraphWidget probe, int index) {
-        int[] mine = probe.frameRect(index);
-        for (int i = 0; i < frames.size(); i++) {
-            if (i != index && intersects(mine, probe.frameRect(i))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean intersects(int[] a, int[] b) {
-        return a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+        new CombatRuleGraphWidget(0, 0, 1, 1, frames, switchCard, () -> startPhaseId, () -> {
+        }).spreadOverlaps();
     }
 
     @Override

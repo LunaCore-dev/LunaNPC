@@ -228,6 +228,8 @@
   "gui.luna_npc.create_npc.fixed_accuracy": "Fixed Accuracy",
   "gui.luna_npc.create_npc.fixed_accuracy.tooltip": "How accurate every shot is, at any distance. 100% never misses",
   "gui.luna_npc.create_npc.anchor_card": "%s blocks · %s%% accuracy",
+  "gui.luna_npc.create_npc.accuracy_graph.percent": "%s%%",
+  "gui.luna_npc.create_npc.accuracy_graph.blocks": "%s blocks",
   "gui.luna_npc.create_npc.anchor_hint": "Click the graph to add an anchor, drag to move",
   "gui.luna_npc.create_npc.section.close_impact": "Close Range Impact",
   "gui.luna_npc.create_npc.section.close_visuals": "Close Range Visuals",

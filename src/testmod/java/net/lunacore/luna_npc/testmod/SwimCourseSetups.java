@@ -110,6 +110,7 @@ final class SwimCourseSetups {
             NpcDefinition npc = TestNpcs.define(server, pool.name());
             TestNpcs.unarmed(npc);
             npc.setMovement(npc.movement().withMovementType("water").withWaterDepth(3));
+            npc.setTraits(npc.traits().withCanDrown(false));
             pool.configure().accept(npc);
             npc.setJobs(NpcJobSettings.patrol(
                     new NpcPatrolSubType(100, routeId, NpcPatrolMode.PING_PONG, NpcPatrolSpeed.ROUTE)));

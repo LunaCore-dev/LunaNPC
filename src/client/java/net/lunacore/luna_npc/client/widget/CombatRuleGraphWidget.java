@@ -167,6 +167,66 @@ public class CombatRuleGraphWidget extends AbstractWidget {
         return getY() + getHeight() - bottomInset;
     }
 
+    // Setups made through the API or from before phases leave cards and frames stacked, so spread out what overlaps.
+    public void spreadOverlaps() {
+        for (CombatFrame frame : frames) {
+            if (rulesOverlap(frame.rules)) {
+                layOutRules(frame);
+            }
+        }
+        int[] switchRect = {switchCard.x, switchCard.y, SWITCH_W, switchHeight()};
+        for (int i = 0; i < frames.size(); i++) {
+            int[] mine = frameRect(i);
+            boolean overlaps = intersects(mine, switchRect);
+            for (int j = 0; j < i && !overlaps; j++) {
+                overlaps = intersects(mine, frameRect(j));
+            }
+            if (overlaps) {
+                int[] spot = newFramePosition();
+                moveFrame(i, spot[0] - mine[0], spot[1] - mine[1]);
+            }
+        }
+    }
+
+    private static boolean rulesOverlap(List<NpcCombatRule> rules) {
+        for (int i = 0; i < rules.size(); i++) {
+            for (int j = i + 1; j < rules.size(); j++) {
+                if (intersects(cardRect(rules.get(i)), cardRect(rules.get(j)))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int[] cardRect(NpcCombatRule rule) {
+        return new int[]{rule.graphX(), rule.graphY(), BOX_WIDTH, BOX_HEIGHT};
+    }
+
+    private static boolean intersects(int[] a, int[] b) {
+        return a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+    }
+
+    private void layOutRules(CombatFrame frame) {
+        int columns = (int) Math.ceil(Math.sqrt(frame.rules.size()));
+        int left = frame.anchorX + FRAME_PAD;
+        int top = frame.anchorY + FRAME_HEADER + FRAME_INFO + FRAME_PAD;
+        for (int i = 0; i < frame.rules.size(); i++) {
+            frame.rules.set(i, moved(frame.rules.get(i), left + (i % columns) * (BOX_WIDTH + CARD_GAP),
+                    top + (i / columns) * (BOX_HEIGHT + CARD_GAP)));
+        }
+    }
+
+    private void moveFrame(int index, int dx, int dy) {
+        CombatFrame frame = frames.get(index);
+        frame.anchorX += dx;
+        frame.anchorY += dy;
+        for (int i = 0; i < frame.rules.size(); i++) {
+            NpcCombatRule rule = frame.rules.get(i);
+            frame.rules.set(i, moved(rule, rule.graphX() + dx, rule.graphY() + dy));
+        }
+    }
+
     // Where a new rule goes in a frame: under its lowest card, or at the top of an empty frame.
     public int[] newRulePosition(int frame) {
         CombatFrame target = frames.get(frame);
@@ -325,13 +385,7 @@ public class CombatRuleGraphWidget extends AbstractWidget {
             switchCard.x += dx;
             switchCard.y += dy;
         } else if (pressed == Selection.FRAME && selectedFrame >= 0 && selectedFrame < frames.size()) {
-            CombatFrame frame = frames.get(selectedFrame);
-            frame.anchorX += dx;
-            frame.anchorY += dy;
-            for (int i = 0; i < frame.rules.size(); i++) {
-                NpcCombatRule rule = frame.rules.get(i);
-                frame.rules.set(i, moved(rule, rule.graphX() + dx, rule.graphY() + dy));
-            }
+            moveFrame(selectedFrame, dx, dy);
         }
     }
 

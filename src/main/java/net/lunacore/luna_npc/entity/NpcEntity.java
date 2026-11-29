@@ -854,6 +854,10 @@ public class NpcEntity extends Mannequin implements net.lunacore.luna_npc.api.Np
         // respawned NPC honours the general setting. The decision is read live from these settings at
         // despawn time, so only the source flag needs recording here.
         entity.naturallySpawned = reason == EntitySpawnReason.NATURAL;
+        // The spawner checks room for a player-sized body; a wider or taller model must fit its own box.
+        if (entity.naturallySpawned && !level.noCollision(entity)) {
+            return null;
+        }
         level.addFreshEntity(entity);
         net.lunacore.luna_npc.api.LunaNpcEvents.fireSpawn(entity);
         return entity;

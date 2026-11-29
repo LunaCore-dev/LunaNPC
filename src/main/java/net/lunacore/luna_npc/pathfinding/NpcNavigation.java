@@ -636,7 +636,9 @@ public class NpcNavigation {
         int floorY = Integer.MIN_VALUE;
         for (int down = 0; down <= CRUISE_SCAN_BLOCKS && cursor.getY() > level.getMinY(); down++) {
             cursor.move(0, -1, 0);
-            if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) {
+            // A flyer cruises over water and lava, not over the bed beneath them.
+            if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()
+                    || !level.getFluidState(cursor).isEmpty()) {
                 floorY = cursor.getY() + 1;
                 break;
             }
