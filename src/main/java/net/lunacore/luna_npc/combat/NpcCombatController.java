@@ -72,9 +72,6 @@ public class NpcCombatController {
     private static final int RANGE_SWITCH_HOLD_TICKS = 20;
     // How recently the NPC must have landed a hit on its target to count as mid-duel and ignore a new attacker.
     private static final int DUEL_HIT_MEMORY_TICKS = 60;
-    // A ranged NPC holds fire while backing away, but only for this long — a cornered or
-    // equally-fast target would otherwise leave it a sitting duck that never shoots.
-    private static final int BACK_AWAY_GRACE_TICKS = 40;
 
     // Cap on remembered give-up grudges; a mob farm could otherwise grow this without bound.
     private static final int MAX_GIVE_UP_MEMORY = 16;
@@ -117,8 +114,6 @@ public class NpcCombatController {
     private int meleeCooldownTicks;
     private int rangedCooldownTicks;
     private int repathCooldownTicks;
-    // Consecutive ticks spent backing away; once it exceeds the grace the NPC shoots anyway.
-    private int backAwayTicks;
     private int rangeHoldTicks;
     private float pendingChargeBonus;
     private int lastLandedHitTick = Integer.MIN_VALUE / 2;
@@ -693,6 +688,11 @@ public class NpcCombatController {
     private boolean fightAtLongRange(NpcCombatSettings combat, boolean melee, boolean ranged, double distance) {
         boolean currentlyLong = entity.activeAttackRange() == NpcAttackRange.LONG;
         boolean wantLong = desiredLongRange(combat, melee, ranged, distance, currentlyLong);
+        // A started bow draw is finished and shot before the sword comes out, unless the sword can already hit.
+        if (currentlyLong && !wantLong && ranged && entity.isUsingItem()
+                && !inMeleeStrikePosition(combat.melee(), distance)) {
+            return true;
+        }
         if (rangeHoldTicks > 0) {
             rangeHoldTicks--;
             // Held only while the current attack is still armed — never stuck on a disabled one.
@@ -866,51 +866,41 @@ public class NpcCombatController {
     // back in position. At the preferred band, or dived under half (stand ground) -> shoot.
     private void tickRanged(NpcCombatSettings combat, double distance) {
         double preference = combat.distancePreference();
-        boolean holdFire = false;
         if (distance > preference + DISTANCE_BAND) {
-            backAwayTicks = 0;
             if (--repathCooldownTicks <= 0) {
                 chaseMoveTo(target.position());
                 repathCooldownTicks = REPATH_INTERVAL_TICKS;
             }
         } else if (distance > preference * 0.5 && distance < preference - DISTANCE_BAND) {
-            // Backing away to restore the distance; hold fire while doing so, but only up to the
-            // grace — a target that keeps pace or corners the NPC gets shot rather than chased.
-            backAwayTicks++;
-            holdFire = backAwayTicks <= BACK_AWAY_GRACE_TICKS;
+            // Keeps drawing and shooting while it backs away; holding fire let a chaser close in before any shot.
             if (--repathCooldownTicks <= 0) {
                 Vec3 away = entity.position().subtract(target.position()).normalize();
                 chaseMoveTo(entity.position().add(away.scale(preference - distance + DISTANCE_BAND)));
                 repathCooldownTicks = REPATH_INTERVAL_TICKS;
             }
         } else {
-            backAwayTicks = 0;
             stopChase();
         }
         faceTarget();
-        tickRangedFire(combat, distance, holdFire);
+        tickRangedFire(combat, distance);
     }
 
     // Drives the bow-draw pose around the (still fully simulated) shot; a crossbow has its own load-and-hold
     // cycle. A weapon that isn't drawn fires instantly with a swing. A bow draws during the tail of the
     // interval and releases at full draw; when the fire rate outruns the draw it holds the fully-drawn
     // pose and fires without re-drawing (NpcWarnings.rangedDrawHeld flags that config).
-    private void tickRangedFire(NpcCombatSettings combat, double distance, boolean holdFire) {
+    private void tickRangedFire(NpcCombatSettings combat, double distance) {
         if (entity.getMainHandItem().getItem() instanceof CrossbowItem) {
-            tickCrossbow(combat, distance, holdFire);
+            tickCrossbow(combat, distance);
             return;
         }
         int drawTicks = drawDurationTicks(entity.getMainHandItem());
         if (drawTicks <= 0) {
-            if (!holdFire && rangedCooldownTicks <= 0) {
+            if (rangedCooldownTicks <= 0) {
                 shoot(combat, distance);
                 entity.swing(InteractionHand.MAIN_HAND, entity.getMainHandItem().getAttackAnimation(), true);
                 rangedCooldownTicks = rangedIntervalTicks(combat);
             }
-            return;
-        }
-        if (holdFire) {
-            entity.releaseDraw();
             return;
         }
         boolean holdMode = rangedIntervalTicks(combat) < drawTicks;
@@ -932,7 +922,7 @@ public class NpcCombatController {
 
     // A crossbow loads once, then holds the loaded pose like a pillager — also while repositioning — and
     // fires on the interval, reloading right after. A fire rate faster than the reload keeps it loaded.
-    private void tickCrossbow(NpcCombatSettings combat, double distance, boolean holdFire) {
+    private void tickCrossbow(NpcCombatSettings combat, double distance) {
         boolean holdMode = rangedIntervalTicks(combat) < NpcValidation.RANGED_DRAW_TICKS;
         if (!entity.isCrossbowLoaded()) {
             entity.beginDraw();
@@ -942,7 +932,7 @@ public class NpcCombatController {
             entity.releaseDraw();
             entity.setCrossbowLoaded(true, combat.projectile().itemId());
         }
-        if (!holdFire && rangedCooldownTicks <= 0) {
+        if (rangedCooldownTicks <= 0) {
             shoot(combat, distance);
             rangedCooldownTicks = rangedIntervalTicks(combat);
             if (!holdMode) {
