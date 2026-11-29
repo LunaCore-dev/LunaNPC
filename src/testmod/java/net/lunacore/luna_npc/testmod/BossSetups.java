@@ -18,6 +18,7 @@ import net.lunacore.luna_npc.api.NpcCombatComparator;
 import net.lunacore.luna_npc.api.NpcCombatCondition;
 import net.lunacore.luna_npc.api.NpcCombatPhase;
 import net.lunacore.luna_npc.api.NpcCombatPlacement;
+import net.lunacore.luna_npc.api.NpcImpactSettings;
 import net.lunacore.luna_npc.api.NpcCombatRule;
 import net.lunacore.luna_npc.api.NpcCombatTrigger;
 import net.lunacore.luna_npc.api.NpcCombatTriggerType;
@@ -91,7 +92,10 @@ final class BossSetups {
                 List.of(new NpcAttackEffect("minecraft:slowness", 3.0F, 1)), NpcCombatPlacement.atSelf());
         NpcCombatAttack firebolt = attack("firebolt", NpcCombatAttackKind.PROJECTILE, 4.0F, 0.0F, 24.0F,
                 "minecraft:fire_charge", 1, 0.0F, List.of(new NpcAttackEffect("flame", 0.0F, 0)),
-                NpcCombatPlacement.atSelf());
+                NpcCombatPlacement.atSelf()).withLaunchSound("minecraft:entity.blaze.shoot")
+                .withImpactSound("minecraft:entity.generic.explode")
+                .withImpact(NpcImpactSettings.defaults().withParticle("minecraft:explosion").withParticleSeconds(0.3F)
+                        .withRadius(1));
         NpcCombatAttack volley = attack("volley", NpcCombatAttackKind.PROJECTILE, 2.0F, 0.0F, 26.0F,
                 "minecraft:arrow", 5, 14.0F, List.of(), NpcCombatPlacement.atSelf());
         NpcCombatAttack beam = attack("beam", NpcCombatAttackKind.BEAM, 3.0F, 1.0F, 0.0F, "", 1, 0.0F, List.of(),

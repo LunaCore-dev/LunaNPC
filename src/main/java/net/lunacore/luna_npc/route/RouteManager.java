@@ -80,6 +80,13 @@ public final class RouteManager extends SavedData implements RouteRegistry {
         return trimmed.isEmpty() ? "Route" : trimmed;
     }
 
+    // create() trims long names, so the lookup trims the same way or a long name never finds its own route.
+    @Override
+    public NpcRoute byName(String name) {
+        String stored = sanitizeName(name);
+        return routes.values().stream().filter(route -> route.name().equals(stored)).findFirst().orElse(null);
+    }
+
     @Override
     public NpcRoute create(String name, String dimension, List<NpcRoutePoint> points, NpcRouteSpeed speed) {
         if (routes.size() >= NpcValidation.MAX_ROUTES) {

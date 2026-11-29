@@ -8,11 +8,17 @@ final class GraphWires {
     private GraphWires() {
     }
 
-    // Each span between samples is one rotated quad and the sample count scales with the on-screen length.
     static void bezier(GuiGraphicsExtractor graphics, int x0, int y0, int x3, int y3, int thickness, int color) {
+        bezier(graphics, x0, y0, 1, x3, y3, 1, thickness, color);
+    }
+
+    // Leaves heading fromDir and arrives heading toDir (+1 right, -1 left); each span between samples is one
+    // rotated quad and the sample count scales with the on-screen length.
+    static void bezier(GuiGraphicsExtractor graphics, int x0, int y0, int fromDir, int x3, int y3, int toDir,
+                       int thickness, int color) {
         int pull = Math.max(18, Math.abs(x3 - x0) / 2);
-        double x1 = x0 + pull;
-        double x2 = x3 - pull;
+        double x1 = x0 + fromDir * pull;
+        double x2 = x3 - toDir * pull;
         int steps = Math.clamp((Math.abs(x3 - x0) + Math.abs(y3 - y0)) / 8, 8, 40);
         double px = x0;
         double py = y0;
@@ -25,14 +31,6 @@ final class GraphWires {
             px = bx;
             py = by;
         }
-    }
-
-    // Where bezier() passes at its halfway point, for a label on the wire.
-    static int[] midpoint(int x0, int y0, int x3, int y3) {
-        int pull = Math.max(18, Math.abs(x3 - x0) / 2);
-        double x1 = x0 + pull;
-        double x2 = x3 - pull;
-        return new int[]{(int) Math.round((x0 + 3 * x1 + 3 * x2 + x3) / 8.0), (y0 + y3) / 2};
     }
 
     static void segment(GuiGraphicsExtractor graphics, double x0, double y0, double x1, double y1, int thickness,
@@ -52,7 +50,11 @@ final class GraphWires {
     }
 
     static void arrowInto(GuiGraphicsExtractor graphics, int x, int y, int color) {
-        segment(graphics, x - 4, y - 3, x, y, 1, color);
-        segment(graphics, x - 4, y + 3, x, y, 1, color);
+        arrowInto(graphics, x, y, 1, color);
+    }
+
+    static void arrowInto(GuiGraphicsExtractor graphics, int x, int y, int dir, int color) {
+        segment(graphics, x - 4 * dir, y - 3, x, y, 1, color);
+        segment(graphics, x - 4 * dir, y + 3, x, y, 1, color);
     }
 }

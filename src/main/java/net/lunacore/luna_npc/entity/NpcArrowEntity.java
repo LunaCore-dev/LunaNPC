@@ -29,6 +29,8 @@ public class NpcArrowEntity extends Arrow {
     private double traveled;
     private double straightSpeed;
     private java.util.List<net.lunacore.luna_npc.api.NpcAttackEffect> advancedEffects;
+    private net.lunacore.luna_npc.api.NpcImpactSettings advancedImpact;
+    private String advancedImpactSound = "";
 
     public NpcArrowEntity(EntityType<? extends Arrow> type, Level level) {
         super(type, level);
@@ -40,8 +42,21 @@ public class NpcArrowEntity extends Arrow {
 
     // Marks this shot as an advanced-combat attack: on hit it deals its own damage and these effects,
     // bypassing the NPC's ranged attack settings entirely (the attack library is independent).
-    public void setAdvancedEffects(java.util.List<net.lunacore.luna_npc.api.NpcAttackEffect> effects) {
+    // A library attack's shot: its own effects, and its own impact and impact sound where it lands.
+    public void setAdvancedAttack(java.util.List<net.lunacore.luna_npc.api.NpcAttackEffect> effects,
+                                  net.lunacore.luna_npc.api.NpcImpactSettings impact, String impactSoundId) {
         this.advancedEffects = effects;
+        this.advancedImpact = impact;
+        this.advancedImpactSound = impactSoundId;
+    }
+
+    private net.lunacore.luna_npc.api.NpcImpactSettings landImpact(ServerLevel level, NpcEntity npc,
+                                                                   net.minecraft.world.phys.Vec3 point) {
+        boolean library = advancedEffects != null;
+        net.lunacore.luna_npc.api.NpcImpactSettings impact = library ? advancedImpact
+                : npc.combatSettings().ranged().impact();
+        ImpactEffects.trigger(level, point, impact, library ? advancedImpactSound : npc.farImpactSoundId());
+        return impact;
     }
 
     public void configure(float damage, boolean homing, boolean curve, float curveMaxDistance,
@@ -92,8 +107,7 @@ public class NpcArrowEntity extends Arrow {
         } else {
             NpcCombatController.applyRangedHit(level, npc, this, living, damage);
         }
-        ImpactEffects.trigger(level, result.getLocation(), npc.combatSettings().ranged().impact(),
-                npc.farImpactSoundId());
+        landImpact(level, npc, result.getLocation());
         if (--pierceRemaining < 0) {
             discard();
         }
@@ -103,8 +117,7 @@ public class NpcArrowEntity extends Arrow {
     protected void onHitBlock(BlockHitResult result) {
         super.onHitBlock(result);
         if (level() instanceof ServerLevel level && getOwner() instanceof NpcEntity npc) {
-            NpcImpactSettings impact = npc.combatSettings().ranged().impact();
-            ImpactEffects.trigger(level, result.getLocation(), impact, npc.farImpactSoundId());
+            NpcImpactSettings impact = landImpact(level, npc, result.getLocation());
             // An arrow cannot stay stuck in a block the impact just blew away.
             if (impact.destroyBlocks()) {
                 discard();

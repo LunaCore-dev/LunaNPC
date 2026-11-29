@@ -33,6 +33,7 @@ import net.lunacore.luna_npc.api.NpcCombatAction;
 import net.lunacore.luna_npc.api.NpcCombatAttack;
 import net.lunacore.luna_npc.api.NpcCombatPlacement;
 import net.lunacore.luna_npc.api.NpcDefinition;
+import net.lunacore.luna_npc.combat.ImpactEffects;
 import net.lunacore.luna_npc.combat.NpcCombatController;
 import net.lunacore.luna_npc.combat.NpcDamageSources;
 import net.lunacore.luna_npc.entity.LunaNpcEntities;
@@ -130,12 +131,14 @@ final class CombatActionExecutor {
         List<LivingEntity> targets = engine.resolveTargets(action.target(), ctx.primaryTarget);
         float mult = engine.enrageDamageMultiplier();
         NpcEntity npc = ctx.npc;
+        ImpactEffects.playSoundAt(ctx.level, npc.getEyePosition(), attack.launchSoundId());
         switch (attack.kind()) {
             case MELEE -> {
                 double reach = Math.max(1.0, attack.range());
                 for (LivingEntity target : targets) {
-                    if (target != npc && npc.distanceTo(target) <= reach) {
-                        dealDirect(ctx, npc, target, attack.damage() * mult, attack.effects());
+                    if (target != npc && npc.distanceTo(target) <= reach
+                            && dealDirect(ctx, npc, target, attack.damage() * mult, attack.effects())) {
+                        landImpact(ctx, attack, target.getBoundingBox().getCenter());
                     }
                 }
                 npc.swing(InteractionHand.MAIN_HAND, npc.getMainHandItem().getAttackAnimation(), true);
@@ -145,6 +148,7 @@ final class CombatActionExecutor {
                 for (Vec3 point : PlacementResolver.resolve(attack.placement(), ctx, ctx.primaryTarget)) {
                     damageAround(ctx, engine, point, reach, attack.damage() * mult, attack.effects());
                     ctx.level.sendParticles(ParticleTypes.EXPLOSION, point.x, point.y + 0.2, point.z, 1, 0, 0, 0, 0);
+                    landImpact(ctx, attack, point);
                 }
             }
             case BEAM -> {
@@ -212,7 +216,7 @@ final class CombatActionExecutor {
                 return null;
             }
             arrow.configure(damage, homing, curve, CURVE_MAX_DISTANCE, 0, target, displayed, speedPerTick);
-            arrow.setAdvancedEffects(attack.effects());
+            arrow.setAdvancedAttack(attack.effects(), attack.impact(), attack.impactSoundId());
             arrow.setOwner(ctx.npc);
             return arrow;
         }
@@ -222,7 +226,7 @@ final class CombatActionExecutor {
         }
         thrown.setItem(displayed);
         thrown.configure(damage, homing, curve, CURVE_MAX_DISTANCE, 0, target, speedPerTick);
-        thrown.setAdvancedEffects(attack.effects());
+        thrown.setAdvancedAttack(attack.effects(), attack.impact(), attack.impactSoundId());
         thrown.setOwner(ctx.npc);
         return thrown;
     }
@@ -254,6 +258,11 @@ final class CombatActionExecutor {
             Vec3 point = from.add(unit.scale(length * i / steps));
             ctx.level.sendParticles(ParticleTypes.END_ROD, point.x, point.y, point.z, 1, 0, 0, 0, 0);
         }
+        landImpact(ctx, attack, to);
+    }
+
+    private static void landImpact(CombatContext ctx, NpcCombatAttack attack, Vec3 point) {
+        ImpactEffects.trigger(ctx.level, point, attack.impact(), attack.impactSoundId());
     }
 
     // ---- Radial helpers ----

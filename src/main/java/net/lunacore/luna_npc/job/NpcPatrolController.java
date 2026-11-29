@@ -24,7 +24,7 @@ public final class NpcPatrolController {
     private static final double ARRIVE_VERTICAL = 1.5;
     // A failed plan waits this long before retrying; a point that keeps failing is skipped so one
     // blocked point never stalls the whole route.
-    private static final int REPLAN_COOLDOWN_TICKS = 40;
+    private static final int REPLAN_COOLDOWN_TICKS = 20;
     private static final int FAILURES_BEFORE_SKIP = 3;
 
     private final NpcEntity entity;

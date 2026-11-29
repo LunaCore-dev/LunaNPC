@@ -46,6 +46,7 @@ public class CombatRuleGraphWidget extends AbstractWidget {
     private static final int MUTED_COLOR = 0xFF9A9AA6;
     private static final int WIRE_COLOR = 0xFF6A6A72;
     private static final float WIRE_LABEL_MIN_ZOOM = 0.55F;
+    private static final int WIRE_SLOT = 12;
 
     private static final int CAT_LIFECYCLE = 0xFF3C4E78;
     private static final int CAT_TIMING = 0xFF2F6E6A;
@@ -445,13 +446,21 @@ public class CombatRuleGraphWidget extends AbstractWidget {
         graphics.fill(getX(), getY(), getX() + getWidth(), bottom, CANVAS_BG);
         extractGrid(graphics, bottom);
         Font font = Minecraft.getInstance().font;
+        List<Wire> wires = routeWires();
+        // Wires run under the frames and cards so they never cross a card's text; ends and labels go on top.
+        for (Wire wire : wires) {
+            GraphWires.bezier(graphics, screenX(wire.fromX), screenY(wire.fromY), wire.fromDir, screenX(wire.toX),
+                    screenY(wire.toY), wire.toDir, zoom >= 0.9F ? 2 : 1, wire.color);
+        }
         for (int f = 0; f < frames.size(); f++) {
             extractFrame(graphics, font, f);
         }
-        extractWires(graphics, font);
         extractSwitchCard(graphics, font);
         for (int f = 0; f < frames.size(); f++) {
             extractCards(graphics, font, f);
+        }
+        for (Wire wire : wires) {
+            extractWireEnds(graphics, font, wire);
         }
         graphics.disableScissor();
         graphics.outline(getX(), getY(), getWidth(), bottom - getY(), BOX_BORDER);
@@ -518,19 +527,29 @@ public class CombatRuleGraphWidget extends AbstractWidget {
         pose.popMatrix();
     }
 
+    // One connector in world units: it leaves its source on the side facing the target and enters the target's near side.
+    private record Wire(int fromX, int fromY, int fromDir, int target, int toX, int toY, int toDir, String label,
+                        int color, boolean port) {
+    }
+
+    private record WireSource(int[] rect, int y, int target, String label, int color, boolean port) {
+    }
+
     // The start arrow, every switch line (from its phase, or from the card for "any") and every Go to phase action.
-    private void extractWires(GuiGraphicsExtractor graphics, Font font) {
+    private List<Wire> routeWires() {
         java.util.Map<String, Integer> byId = new java.util.HashMap<>();
         for (int f = 0; f < frames.size(); f++) {
             if (!frames.get(f).shared()) {
                 byId.put(frames.get(f).phaseId, f);
             }
         }
+        List<WireSource> sources = new java.util.ArrayList<>();
         boolean cardSelected = selection == Selection.SWITCH;
-        int cardRight = switchCard.x + SWITCH_W;
+        int[] switchRect = {switchCard.x, switchCard.y, SWITCH_W, switchHeight()};
         Integer start = byId.get(startPhaseId.get());
         if (start != null) {
-            wire(graphics, font, cardRight, switchCard.y + FRAME_HEADER + 7, start, "★", cardSelected ? GOLD : WIRE_COLOR);
+            sources.add(new WireSource(switchRect, switchCard.y + FRAME_HEADER + 7, start, "\u2605",
+                    cardSelected ? GOLD : WIRE_COLOR, false));
         }
         for (int i = 0; i < switchCard.switches.size(); i++) {
             net.lunacore.luna_npc.api.NpcPhaseSwitch line = switchCard.switches.get(i);
@@ -543,15 +562,16 @@ public class CombatRuleGraphWidget extends AbstractWidget {
                     + (line.conditions().isEmpty() ? "" : " +" + line.conditions().size());
             Integer from = line.fromAnyPhase() ? null : byId.get(line.fromPhaseId());
             if (from == null) {
-                int y = switchCard.y + FRAME_HEADER + 7 + (i + 1) * SWITCH_LINE_H;
-                wire(graphics, font, cardRight, y, to, label, cardSelected ? GOLD : WIRE_COLOR);
+                sources.add(new WireSource(switchRect, switchCard.y + FRAME_HEADER + 7 + (i + 1) * SWITCH_LINE_H, to,
+                        label, cardSelected ? GOLD : WIRE_COLOR, false));
             } else {
                 int[] rect = frameRect(from);
                 boolean lit = cardSelected || (selection == Selection.FRAME && selectedFrame == from);
-                wire(graphics, font, rect[0] + rect[2], rect[1] + FRAME_HEADER + 4 + i * 3, to, label,
-                        lit ? GOLD : WIRE_COLOR);
+                sources.add(new WireSource(rect, rect[1] + FRAME_HEADER / 2, to, label, lit ? GOLD : WIRE_COLOR,
+                        false));
             }
         }
+        String goTo = Component.translatable("gui.luna_npc.combat.action.go_to_phase").getString();
         for (int f = 0; f < frames.size(); f++) {
             List<NpcCombatRule> rules = frames.get(f).rules;
             for (int r = 0; r < rules.size(); r++) {
@@ -563,35 +583,67 @@ public class CombatRuleGraphWidget extends AbstractWidget {
                         continue;
                     }
                     boolean lit = selection == Selection.RULE && selectedFrame == f && selectedRule == r;
-                    wire(graphics, font, rule.graphX() + BOX_WIDTH, rule.graphY() + BOX_HEIGHT / 2, to,
-                            Component.translatable("gui.luna_npc.combat.action.go_to_phase").getString(),
-                            lit ? GOLD : WIRE_COLOR);
+                    sources.add(new WireSource(cardRect(rule), rule.graphY() + BOX_HEIGHT / 2, to, goTo,
+                            lit ? GOLD : WIRE_COLOR, true));
                 }
             }
         }
+        return placeWireEnds(sources);
     }
 
-    // A wire from a world point into the target frame's header, with its label at the halfway point.
-    private void wire(GuiGraphicsExtractor graphics, Font font, int fromX, int fromY, int targetFrame, String label,
-                      int color) {
-        int[] rect = frameRect(targetFrame);
-        int x0 = screenX(fromX);
-        int y0 = screenY(fromY);
-        int x3 = screenX(rect[0]);
-        int y3 = screenY(rect[1] + FRAME_HEADER / 2.0);
-        GraphWires.bezier(graphics, x0, y0, x3, y3, zoom >= 0.9F ? 2 : 1, color);
-        GraphWires.arrowInto(graphics, x3, y3, color);
-        if (zoom < WIRE_LABEL_MIN_ZOOM || label.isEmpty()) {
+    // Each wire enters the side of its target that faces its source, and wires sharing a side get their own
+    // slot down it, ordered by source height so they don't cross on the way in.
+    private List<Wire> placeWireEnds(List<WireSource> sources) {
+        java.util.Map<Long, List<WireSource>> bySide = new java.util.LinkedHashMap<>();
+        for (WireSource source : sources) {
+            int[] target = frameRect(source.target());
+            boolean fromLeft = source.rect()[0] + source.rect()[2] / 2 <= target[0] + target[2] / 2;
+            bySide.computeIfAbsent(source.target() * 2L + (fromLeft ? 0 : 1), key -> new java.util.ArrayList<>())
+                    .add(source);
+        }
+        List<Wire> wires = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<Long, List<WireSource>> side : bySide.entrySet()) {
+            int target = (int) (side.getKey() / 2);
+            boolean fromLeft = side.getKey() % 2 == 0;
+            int[] rect = frameRect(target);
+            List<WireSource> group = side.getValue();
+            group.sort(java.util.Comparator.comparingInt(WireSource::y));
+            int first = rect[1] + FRAME_HEADER / 2;
+            int slot = group.size() <= 1 ? 0 : Math.min(WIRE_SLOT, (rect[3] - FRAME_HEADER) / (group.size() - 1));
+            int toX = fromLeft ? rect[0] : rect[0] + rect[2];
+            for (int i = 0; i < group.size(); i++) {
+                WireSource source = group.get(i);
+                int[] from = source.rect();
+                boolean exitRight = from[0] + from[2] / 2 <= toX;
+                wires.add(new Wire(exitRight ? from[0] + from[2] : from[0], source.y(), exitRight ? 1 : -1, target,
+                        toX, first + i * slot, fromLeft ? 1 : -1, source.label(), source.color(), source.port()));
+            }
+        }
+        return wires;
+    }
+
+    // The arrow head, the label beside it and, for a card's own wire, a port dot on the card's edge.
+    private void extractWireEnds(GuiGraphicsExtractor graphics, Font font, Wire wire) {
+        int x3 = screenX(wire.toX);
+        int y3 = screenY(wire.toY);
+        GraphWires.arrowInto(graphics, x3, y3, wire.toDir, wire.color);
+        if (wire.port) {
+            int px = screenX(wire.fromX);
+            int py = screenY(wire.fromY);
+            graphics.fill(px - 2, py - 2, px + 2, py + 2, wire.color);
+        }
+        if (zoom < WIRE_LABEL_MIN_ZOOM || wire.label.isEmpty()) {
             return;
         }
-        int[] mid = GraphWires.midpoint(x0, y0, x3, y3);
+        int textWidth = font.width(wire.label);
+        int width = Math.round(textWidth * zoom * 0.8F);
+        int labelX = wire.toDir > 0 ? x3 - 7 - width : x3 + 7;
         org.joml.Matrix3x2fStack pose = graphics.pose();
         pose.pushMatrix();
-        pose.translate(mid[0], mid[1]);
+        pose.translate(labelX, y3);
         pose.scale(zoom * 0.8F, zoom * 0.8F);
-        int width = font.width(label);
-        graphics.fill(-width / 2 - 2, -6, width / 2 + 2, 5, CANVAS_BG);
-        graphics.text(font, Component.literal(label), -width / 2, -4, color == GOLD ? GOLD : MUTED_COLOR);
+        graphics.fill(-2, -6, textWidth + 2, 5, CANVAS_BG);
+        graphics.text(font, Component.literal(wire.label), 0, -4, wire.color == GOLD ? GOLD : MUTED_COLOR);
         pose.popMatrix();
     }
 
