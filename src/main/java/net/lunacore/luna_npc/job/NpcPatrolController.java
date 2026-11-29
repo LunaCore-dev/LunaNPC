@@ -37,6 +37,8 @@ public final class NpcPatrolController {
     private boolean resumeAtNearest = true;
     private int replanCooldown;
     private int failedPlans;
+    // Distance to the point when the current trip began; negative while no trip is under way.
+    private double tripStartDistance = -1.0;
     // The route this NPC walked last tick, so an edit that removes points or a swapped route restarts it
     // at the nearest point instead of an index that no longer exists.
     private String walkedRouteId = "";
@@ -118,6 +120,7 @@ public final class NpcPatrolController {
                 || (entity.navigation().isNavigating() && entity.navigation().isScripted())) {
             resumeAtNearest = true;
             waiting = false;
+            tripStartDistance = -1.0;
             return;
         }
         if (!route.id().equals(walkedRouteId) || route.size() != walkedRouteSize) {
@@ -145,6 +148,22 @@ public final class NpcPatrolController {
         if (entity.navigation().isNavigating()) {
             return;
         }
+        // A trip that ended short without getting a block closer is a failed attempt too, or a partial route
+        // into a wall would be retried forever.
+        if (tripStartDistance >= 0.0) {
+            boolean gotCloser = entity.position().distanceTo(destination) < tripStartDistance - 1.0;
+            tripStartDistance = -1.0;
+            if (gotCloser) {
+                failedPlans = 0;
+            } else {
+                replanCooldown = REPLAN_COOLDOWN_TICKS;
+                if (++failedPlans >= FAILURES_BEFORE_SKIP) {
+                    failedPlans = 0;
+                    advance(route, subType);
+                }
+                return;
+            }
+        }
         if (replanCooldown > 0) {
             replanCooldown--;
             return;
@@ -157,7 +176,9 @@ public final class NpcPatrolController {
             return;
         }
         int legStart = legStartIndex >= 0 && legStartIndex < route.size() ? legStartIndex : pointIndex;
-        if (!entity.navigation().moveTo(destination, subType.runsFrom(route, legStart), false)) {
+        if (entity.navigation().moveTo(destination, subType.runsFrom(route, legStart), false)) {
+            tripStartDistance = entity.position().distanceTo(destination);
+        } else {
             replanCooldown = REPLAN_COOLDOWN_TICKS;
             if (++failedPlans >= FAILURES_BEFORE_SKIP) {
                 failedPlans = 0;
@@ -169,12 +190,16 @@ public final class NpcPatrolController {
     private boolean hasArrived(Vec3 destination) {
         double dx = destination.x - entity.getX();
         double dz = destination.z - entity.getZ();
-        return dx * dx + dz * dz <= ARRIVE_HORIZONTAL_SQ && Math.abs(destination.y - entity.getY()) <= ARRIVE_VERTICAL;
+        // A swimmer or flyer holds its body inside its medium, which can keep its feet a body's height off a point.
+        double vertical = "ground".equals(entity.effectiveMovementType())
+                ? ARRIVE_VERTICAL : ARRIVE_VERTICAL + entity.getBbHeight();
+        return dx * dx + dz * dz <= ARRIVE_HORIZONTAL_SQ && Math.abs(destination.y - entity.getY()) <= vertical;
     }
 
     private void arrive(NpcRoute route, NpcPatrolSubType subType, NpcRoutePoint point) {
         entity.navigation().stop();
         failedPlans = 0;
+        tripStartDistance = -1.0;
         LunaNpcEvents.firePatrolPointReached(entity, route.id(), pointIndex);
         waitTicks = point.waitSeconds() * 20;
         waiting = true;

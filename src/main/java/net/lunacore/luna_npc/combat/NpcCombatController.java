@@ -282,7 +282,7 @@ public class NpcCombatController {
     }
 
     private boolean isWaterMover() {
-        return "water".equals(entity.movementSettings().movementType());
+        return "water".equals(entity.effectiveMovementType());
     }
 
     // Fearful NPCs run from whatever hit them, keeping their flee distance, for the fear duration;

@@ -140,7 +140,7 @@ public class VolumeWorldView {
     // The whole body box (width x height x width) fits: every cell from the feet up through the
     // clearance height and out to the footprint radius is open. The 3D analogue of the ground view's
     // footprint+headroom check, so a big NPC never routes through a pocket too small to hold it.
-    public boolean fits(int x, int y, int z) {
+    private boolean bodyOpen(int x, int y, int z) {
         for (int dy = 0; dy < clearance; dy++) {
             for (int dx = -footprintRadius; dx <= footprintRadius; dx++) {
                 for (int dz = -footprintRadius; dz <= footprintRadius; dz++) {
@@ -150,25 +150,37 @@ public class VolumeWorldView {
                 }
             }
         }
-        // Water too shallow to cover the whole body plus one buffer cell is simply not part of a
-        // swimmer's navigable volume — routes plan around it instead of into it, so the NPC never
-        // wanders into the shallows and floats half out of the water. (snapToOpen still pulls a mover
-        // that starts in shallow water back out to a deep cell, so this never strands it.)
-        return !(swimWater || swimLava) || submergedWithBuffer(x, y, z);
+        return true;
     }
 
-    // The feet cell up through the head plus one buffer cell above are all the mover's fluid: the water
-    // here is at least (height + 1) blocks deep.
+    // Where a mover may rest or aim: the body fits and a swimmer is fully under its fluid, so goals and
+    // smoothed shortcuts never sit in the shallows with the NPC floating half out of the water.
+    public boolean fits(int x, int y, int z) {
+        return bodyOpen(x, y, z) && (!(swimWater || swimLava) || submergedWithBuffer(x, y, z));
+    }
+
+    // Where a mover may pass on its way: a swimmer's feet only need to stay in its fluid, so a shallow
+    // strait with no deep way round is crossed (at the out-of-medium penalty) instead of stranding it.
+    public boolean canPass(int x, int y, int z) {
+        return bodyOpen(x, y, z) && (!(swimWater || swimLava) || isSwimFluid(x, y, z));
+    }
+
+    // The feet cell up through the head are the mover's fluid, and the cell above is fluid too or a
+    // solid ceiling (a tunnel keeps the body just as submerged): the head never breaks the surface.
     private boolean submergedWithBuffer(int x, int y, int z) {
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(x, y, z);
-        for (int dy = 0; dy <= clearance; dy++) {
-            cursor.setY(y + dy);
-            FluidState fluid = level.getFluidState(cursor);
-            if (!((swimWater && fluid.is(FluidTags.WATER)) || (swimLava && fluid.is(FluidTags.LAVA)))) {
+        for (int dy = 0; dy < clearance; dy++) {
+            if (!isSwimFluid(x, y + dy, z)) {
                 return false;
             }
         }
-        return true;
+        BlockPos above = new BlockPos(x, y + clearance, z);
+        return isSwimFluid(x, y + clearance, z)
+                || !level.getBlockState(above).getCollisionShape(level, above).isEmpty();
+    }
+
+    private boolean isSwimFluid(int x, int y, int z) {
+        FluidState fluid = level.getFluidState(new BlockPos(x, y, z));
+        return (swimWater && fluid.is(FluidTags.WATER)) || (swimLava && fluid.is(FluidTags.LAVA));
     }
 
     // Extra cost for a spot where the swimmer's body isn't fully in its fluid — air above the surface,

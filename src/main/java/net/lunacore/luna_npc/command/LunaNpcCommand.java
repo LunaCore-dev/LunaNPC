@@ -141,11 +141,12 @@ public final class LunaNpcCommand {
                 entity.movementSettings().avoidedBlocks(), 3,
                 net.lunacore.luna_npc.npc.NpcValidation.MAX_LIGHT_LEVEL,
                 net.lunacore.luna_npc.npc.NpcValidation.MIN_LIGHT_LEVEL,
-                entity.traitsSettings().avoidWater(), entity.traitsSettings().avoidLava(),
+                PathWorldView.keepsOutOfWater(entity.traitsSettings()), entity.traitsSettings().avoidLava(),
                 entity.traitsSettings().canSwim() && !entity.traitsSettings().avoidWater(),
                 Math.max(1, net.minecraft.util.Mth.ceil(entity.getBbHeight())),
                 PathWorldView.footprintCells(entity.getBbWidth()),
                 entity.traitsSettings().canTraverseDoors());
+        world.climbUpTo(PathWorldView.climbableBlocks(entity.movementSettings().jumpHeight()));
         double offset = world.waypointOffset();
         BlockPos targetBlock = BlockPos.containing(target.x - offset, target.y, target.z - offset);
         int goalY = world.snapToGround(targetBlock.getX(), targetBlock.getY(), targetBlock.getZ(), 2, 8);

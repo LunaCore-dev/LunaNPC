@@ -498,6 +498,16 @@ public class NpcEntity extends Mannequin implements net.lunacore.luna_npc.api.Np
     @Override
     public void teleport(double x, double y, double z) {
         snapTo(x, y, z, getYRot(), getXRot());
+        navigation.replanTrip();
+    }
+
+    @Override
+    protected void onEffectAdded(net.minecraft.world.effect.MobEffectInstance effect,
+                                 net.minecraft.world.entity.Entity source) {
+        super.onEffectAdded(effect, source);
+        if (!level().isClientSide() && combatSettings.combatMode() == net.lunacore.luna_npc.api.NpcCombatMode.ADVANCED) {
+            combatController.advancedEngine().onStatusApplied();
+        }
     }
 
     public void onCombatDamageDealt(net.minecraft.world.entity.LivingEntity victim) {
@@ -533,11 +543,15 @@ public class NpcEntity extends Mannequin implements net.lunacore.luna_npc.api.Np
     }
 
     public void overrideNavMode(String movementType, int ticks, int height, boolean fixed) {
+        String before = effectiveMovementType();
         navModeOverride = movementType;
         navModeOverrideTicks = Math.max(1, ticks);
         navModeOverrideHeight = height;
         navModeOverrideFixed = fixed;
         setNoGravity("air".equals(navModeOverride));
+        if (!before.equals(movementType)) {
+            navigation.replanTrip();
+        }
     }
 
     // The flight height / swim depth navigation should hold: the value the forcing node chose while a
@@ -664,7 +678,7 @@ public class NpcEntity extends Mannequin implements net.lunacore.luna_npc.api.Np
 
     // A non-water NPC that cannot swim sinks and stops moving while it is in a liquid.
     public boolean isMovementBlockedByLiquid() {
-        return !traitsSettings.canSwim() && !"water".equals(movementSettings.movementType())
+        return !traitsSettings.canSwim() && !"water".equals(effectiveMovementType())
                 && (isInWater() || isInLava());
     }
 
@@ -1299,8 +1313,12 @@ public class NpcEntity extends Mannequin implements net.lunacore.luna_npc.api.Np
                         net.lunacore.luna_npc.alliance.NpcAllianceManager.get(serverLevel.getServer()));
             }
             if (navModeOverrideTicks > 0 && --navModeOverrideTicks == 0) {
+                String before = navModeOverride;
                 navModeOverride = null;
                 setNoGravity("air".equals(movementSettings.movementType()));
+                if (!movementSettings.movementType().equals(before)) {
+                    navigation.replanTrip();
+                }
             }
             // Vanilla mobs hostile to this NPC's faction hunt it, without changing anything else
             // about their behaviour.
@@ -1434,7 +1452,7 @@ public class NpcEntity extends Mannequin implements net.lunacore.luna_npc.api.Np
             setRemainingFireTicks(Math.max(getRemainingFireTicks(), 100));
         }
         // Swimmers float on top of liquids (the dedicated water movement handles water NPCs).
-        if (traitsSettings.canSwim() && !"water".equals(movementSettings.movementType())
+        if (traitsSettings.canSwim() && !"water".equals(effectiveMovementType())
                 && (isInWater() || isInLava())) {
             var delta = getDeltaMovement();
             setDeltaMovement(delta.x, Math.min(delta.y + 0.06, 0.12), delta.z);

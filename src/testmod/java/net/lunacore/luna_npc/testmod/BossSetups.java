@@ -52,7 +52,7 @@ final class BossSetups {
 
         NpcDefinition add = TestNpcs.define(server, "TestTyrantAdd");
         add.setAllianceId(tyrants);
-        add.setHealth(20);
+        add.setHealth(10);
         // Persistent only because a test server has no player nearby, which despawns non-persistent adds at once.
         add.setSpawn(add.spawn().withPlacedPersistent(true));
         TestNpcs.unarmed(add);
@@ -60,7 +60,7 @@ final class BossSetups {
 
         NpcDefinition tyrant = TestNpcs.define(server, "TestAdvTyrant");
         tyrant.setAllianceId(tyrants);
-        tyrant.setHealth(300);
+        tyrant.setHealth(200);
         tyrant.setEquipment(tyrant.equipment().withMainHand("minecraft:netherite_axe"));
         tyrant.setMovement(tyrant.movement().withMovementType("ground").withFlightHeight(6));
         tyrant.setAdvancedCombat(tyrant(add.lunaId()));
@@ -72,9 +72,9 @@ final class BossSetups {
         for (int i = 0; i < 4; i++) {
             NpcDefinition hero = TestNpcs.define(server, "TestHero" + (i + 1));
             hero.setAllianceId(heroes);
-            hero.setHealth(120);
+            hero.setHealth(160);
             TestNpcs.unarmed(hero);
-            hero.giveMeleeWeapon("minecraft:iron_sword", 4.0F);
+            hero.giveMeleeWeapon("minecraft:iron_sword", 5.0F);
             hero.setMovement(hero.movement().withWalkSpeed(4.5F));
             TestNpcs.standStill(hero);
             TestNpcs.spawn(level, hero, layout.ground(level, 22, -6 + 4 * i));
@@ -159,7 +159,7 @@ final class BossSetups {
                         new NpcCombatAction(NpcCombatActionType.WAIT, NpcTargetSelector.SELF,
                                 NpcCombatPlacement.atSelf(), NpcValueSource.constant(0.0F), 10, 0, "", List.of(),
                                 false), use("slam"), marker("pull_slam")),
-                rule(on(NpcCombatTriggerType.ON_ADD_DIED), List.of(), counter("adds_lost")),
+                rule(on(NpcCombatTriggerType.ON_ADD_DIED), List.of(), counter("adds_lost"), marker("add_died")),
                 cooled(rule(interval(2.0F), List.of(new NpcCombatCondition(new NpcValueSource(
                                 NpcValueSourceType.COUNTER_VALUE, 0.0F, 0.0F, 0, "adds_lost"),
                                 NpcCombatComparator.GREATER_EQUAL, NpcValueSource.constant(2.0F), false)),
@@ -202,106 +202,106 @@ final class BossSetups {
                 .withSharedRules(shared).withPhaseSwitches(switches);
     }
 
-    private static NpcCombatAttack attack(String name, NpcCombatAttackKind kind, float damage, float range,
+    static NpcCombatAttack attack(String name, NpcCombatAttackKind kind, float damage, float range,
                                           float speed, String item, int count, float spread,
                                           List<NpcAttackEffect> effects, NpcCombatPlacement placement) {
         return new NpcCombatAttack(name, kind, damage, range, speed, item, false, false, count, spread, effects,
                 placement);
     }
 
-    private static NpcCombatRule rule(NpcCombatTrigger trigger, List<NpcCombatCondition> conditions,
+    static NpcCombatRule rule(NpcCombatTrigger trigger, List<NpcCombatCondition> conditions,
                                       NpcCombatAction... actions) {
         return new NpcCombatRule(trigger, conditions, List.of(actions), 0.0F, false, 0, 0);
     }
 
-    private static NpcCombatRule once(NpcCombatRule rule) {
+    static NpcCombatRule once(NpcCombatRule rule) {
         return new NpcCombatRule(rule.trigger(), rule.conditions(), rule.actions(), 0.0F, true, 0, 0);
     }
 
-    private static NpcCombatRule cooled(NpcCombatRule rule, float seconds) {
+    static NpcCombatRule cooled(NpcCombatRule rule, float seconds) {
         return new NpcCombatRule(rule.trigger(), rule.conditions(), rule.actions(), seconds, false, 0, 0);
     }
 
-    private static NpcCombatTrigger on(NpcCombatTriggerType type) {
+    static NpcCombatTrigger on(NpcCombatTriggerType type) {
         return new NpcCombatTrigger(type, 0.0F, 0.0F, "");
     }
 
-    private static NpcCombatTrigger interval(float seconds) {
+    static NpcCombatTrigger interval(float seconds) {
         return new NpcCombatTrigger(NpcCombatTriggerType.INTERVAL, seconds, 0.0F, "");
     }
 
-    private static NpcCombatTrigger onTimer(String key) {
+    static NpcCombatTrigger onTimer(String key) {
         return new NpcCombatTrigger(NpcCombatTriggerType.ON_TIMER_ELAPSED, 0.0F, 0.0F, key);
     }
 
-    private static NpcCombatTrigger hpCrosses(float percent) {
+    static NpcCombatTrigger hpCrosses(float percent) {
         return new NpcCombatTrigger(NpcCombatTriggerType.ON_HP_CROSSES, 0.0F, percent, "");
     }
 
-    private static NpcCombatCondition distance(NpcCombatComparator comparator, float blocks) {
+    static NpcCombatCondition distance(NpcCombatComparator comparator, float blocks) {
         return new NpcCombatCondition(new NpcValueSource(NpcValueSourceType.DISTANCE_TO_TARGET, 0.0F, 0.0F, 0, ""),
                 comparator, NpcValueSource.constant(blocks), false);
     }
 
-    private static NpcCombatCondition flagIs(String key, float value) {
+    static NpcCombatCondition flagIs(String key, float value) {
         return new NpcCombatCondition(new NpcValueSource(NpcValueSourceType.FLAG_VALUE, 0.0F, 0.0F, 0, key),
                 NpcCombatComparator.EQUAL, NpcValueSource.constant(value), false);
     }
 
-    private static NpcCombatCondition hostilesNear(int radius, float atLeast) {
+    static NpcCombatCondition hostilesNear(int radius, float atLeast) {
         return new NpcCombatCondition(new NpcValueSource(NpcValueSourceType.HOSTILES_IN_RADIUS, 0.0F, 0.0F, radius, ""),
                 NpcCombatComparator.GREATER_EQUAL, NpcValueSource.constant(atLeast), false);
     }
 
-    private static NpcCombatAction use(String attack) {
+    static NpcCombatAction use(String attack) {
         return new NpcCombatAction(NpcCombatActionType.USE_ATTACK, NpcTargetSelector.PRIMARY,
                 NpcCombatPlacement.atTarget(), NpcValueSource.constant(0.0F), 0, 0, attack, List.of(), false);
     }
 
-    private static NpcCombatAction chase() {
+    static NpcCombatAction chase() {
         return new NpcCombatAction(NpcCombatActionType.MOVE_TO, NpcTargetSelector.PRIMARY, NpcCombatPlacement.atTarget(),
                 NpcValueSource.constant(0.0F), 0, 0, "", List.of(), false);
     }
 
-    private static NpcCombatAction text(NpcCombatActionType type, String arg) {
+    static NpcCombatAction text(NpcCombatActionType type, String arg) {
         return new NpcCombatAction(type, NpcTargetSelector.SELF, NpcCombatPlacement.atSelf(),
                 NpcValueSource.constant(0.0F), 0, 0, arg, List.of(), false);
     }
 
-    private static NpcCombatAction marker(String what) {
+    static NpcCombatAction marker(String what) {
         return text(NpcCombatActionType.CUSTOM_EVENT, EVENT + what);
     }
 
-    private static NpcCombatAction go(String phaseId) {
+    static NpcCombatAction go(String phaseId) {
         return text(NpcCombatActionType.GO_TO_PHASE, phaseId);
     }
 
-    private static NpcCombatAction timer(String key, int ticks) {
+    static NpcCombatAction timer(String key, int ticks) {
         return new NpcCombatAction(NpcCombatActionType.START_TIMER, NpcTargetSelector.SELF, NpcCombatPlacement.atSelf(),
                 NpcValueSource.constant(0.0F), ticks, 0, key, List.of(), false);
     }
 
-    private static NpcCombatAction flag(NpcCombatActionType type, String key, float value) {
+    static NpcCombatAction flag(NpcCombatActionType type, String key, float value) {
         return new NpcCombatAction(type, NpcTargetSelector.SELF, NpcCombatPlacement.atSelf(),
                 NpcValueSource.constant(value), 0, 0, key, List.of(), false);
     }
 
-    private static NpcCombatAction counter(String key) {
+    static NpcCombatAction counter(String key) {
         return new NpcCombatAction(NpcCombatActionType.INC_COUNTER, NpcTargetSelector.SELF, NpcCombatPlacement.atSelf(),
                 NpcValueSource.constant(1.0F), 0, 0, key, List.of(), false);
     }
 
-    private static NpcCombatAction self(NpcCombatActionType type, float amount, int ticks) {
+    static NpcCombatAction self(NpcCombatActionType type, float amount, int ticks) {
         return new NpcCombatAction(type, NpcTargetSelector.SELF, NpcCombatPlacement.atSelf(),
                 NpcValueSource.constant(amount), ticks, 0, "", List.of(), false);
     }
 
-    private static NpcCombatAction all(NpcCombatActionType type, float amount) {
+    static NpcCombatAction all(NpcCombatActionType type, float amount) {
         return new NpcCombatAction(type, NpcTargetSelector.ALL_IN_RANGE, NpcCombatPlacement.atSelf(),
                 NpcValueSource.constant(amount), 0, 0, "", List.of(), false);
     }
 
-    private static NpcCombatAction nav(String mode, int height, int ticks) {
+    static NpcCombatAction nav(String mode, int height, int ticks) {
         return new NpcCombatAction(NpcCombatActionType.SWITCH_NAV_MODE, NpcTargetSelector.SELF,
                 NpcCombatPlacement.atSelf(), NpcValueSource.constant(height), ticks, 0, mode, List.of(), true);
     }

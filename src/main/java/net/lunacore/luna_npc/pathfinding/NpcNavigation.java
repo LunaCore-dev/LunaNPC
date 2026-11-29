@@ -69,9 +69,9 @@ public class NpcNavigation {
     // moved this far from the one it was planned for.
     private static final double SAME_TRIP_DISTANCE = 8.0;
     private static final double REPLAN_GOAL_SHIFT = 2.0;
-    // Off the route: landing this far below the current waypoint (a fall, a knock off a ledge) or this
-    // far beside it means the plan no longer matches where the NPC actually is.
-    private static final double FELL_BELOW_WAYPOINT = 1.5;
+    // Off the route: landing more than this above the NPC's climb height below the current waypoint (a fall,
+    // a knock off a ledge) or this far beside it means the plan no longer matches where the NPC actually is.
+    private static final double FELL_BELOW_WAYPOINT = 0.5;
     private static final double OFF_ROUTE_DISTANCE = 4.0;
 
     private final NpcEntity entity;
@@ -147,6 +147,18 @@ public class NpcNavigation {
         clearInputs();
     }
 
+    // Plans a trip under way again from where the NPC is now: after a teleport, or a medium switch (ground and 3D routes differ).
+    public void replanTrip() {
+        if (target == null) {
+            return;
+        }
+        Vec3 goal = target;
+        boolean run = running;
+        boolean wasScripted = scripted;
+        stop();
+        moveTo(goal, run, wasScripted);
+    }
+
     public boolean isNavigating() {
         return target != null;
     }
@@ -179,12 +191,14 @@ public class NpcNavigation {
     // Runs before the entity's physics step so the inputs below are consumed the same tick.
     public void tick() {
         doorController.tickPendingClose();
+        if (inputPauseTicks > 0) {
+            inputPauseTicks--;
+        }
         if (target == null) {
             return;
         }
         emitDebugParticles();
         if (inputPauseTicks > 0) {
-            inputPauseTicks--;
             clearInputs();
             return;
         }
@@ -263,9 +277,10 @@ public class NpcNavigation {
         int maxLight = traits.avoidLight() ? traits.avoidLightLevel() : NpcValidation.MAX_LIGHT_LEVEL;
         int minLight = traits.avoidNight() ? traits.avoidNightLevel() : NpcValidation.MIN_LIGHT_LEVEL;
         PathWorldView world = new PathWorldView(entity.level(), movement.avoidedBlocks(), MAX_FALL,
-                maxLight, minLight, traits.avoidWater(), traits.avoidLava(),
+                maxLight, minLight, PathWorldView.keepsOutOfWater(traits), traits.avoidLava(),
                 traits.canSwim() && !traits.avoidWater(), bodyClearance(),
                 PathWorldView.footprintCells(entity.getBbWidth()), traits.canTraverseDoors());
+        world.climbUpTo(PathWorldView.climbableBlocks(movement.jumpHeight()));
         world.avoidCells(stuckCells);
         routeWorld = world;
         cellOffset = world.waypointOffset();
@@ -303,6 +318,24 @@ public class NpcNavigation {
         return path.currentWaypoint().add(cellOffset, 0.0, cellOffset);
     }
 
+    // How far the NPC stands from the leg it walks (previous waypoint to the current one), on the ground plane: an
+    // any-angle route has legs far longer than the off-route distance, so the waypoint alone says nothing.
+    private double squaredDistanceFromLeg(Vec3 waypoint) {
+        Vec3 previous = path.previousWaypoint();
+        double px = entity.getX() - waypoint.x;
+        double pz = entity.getZ() - waypoint.z;
+        if (previous == null) {
+            return px * px + pz * pz;
+        }
+        double lx = previous.x + cellOffset - waypoint.x;
+        double lz = previous.z + cellOffset - waypoint.z;
+        double lengthSquared = lx * lx + lz * lz;
+        double along = lengthSquared < 1.0E-6 ? 0.0 : Mth.clamp((px * lx + pz * lz) / lengthSquared, 0.0, 1.0);
+        double ox = px - lx * along;
+        double oz = pz - lz * along;
+        return ox * ox + oz * oz;
+    }
+
     private void tickGroundPath() {
         while (!path.isDone() && isReached(groundWaypoint())) {
             path.advance();
@@ -320,9 +353,10 @@ public class NpcNavigation {
         // The route assumes the NPC is where it planned; a fall or a knock away breaks that. Brand the
         // climb it missed and replan from where it actually stands instead of shoving at a ledge it
         // can no longer reach.
-        if (entity.onGround() && (waypoint.y - entity.getY() > FELL_BELOW_WAYPOINT
-                || dx * dx + dz * dz > OFF_ROUTE_DISTANCE * OFF_ROUTE_DISTANCE)) {
-            if (waypoint.y - entity.getY() > FELL_BELOW_WAYPOINT) {
+        double fellBelow = PathWorldView.climbableBlocks(entity.movementSettings().jumpHeight()) + FELL_BELOW_WAYPOINT;
+        if (entity.onGround() && (waypoint.y - entity.getY() > fellBelow
+                || squaredDistanceFromLeg(waypoint) > OFF_ROUTE_DISTANCE * OFF_ROUTE_DISTANCE)) {
+            if (waypoint.y - entity.getY() > fellBelow) {
                 markObstacleAhead(waypoint);
             }
             if (++replans > MAX_REPLANS || !plan()) {
@@ -469,6 +503,11 @@ public class NpcNavigation {
         BlockPos goalHint = new BlockPos(Mth.floor(target.x), Mth.floor(goalY), Mth.floor(target.z));
         BlockPos goalPos = world.snapToOpen(goalHint.getX(), goalHint.getY(), goalHint.getZ(),
                 GOAL_SNAP_RADIUS);
+        // The preferred depth is measured in the NPC's own column, which says nothing about a goal in another
+        // pool (or when the NPC is out of the water), so the target's own spot is the fallback.
+        if (goalPos == null) {
+            goalPos = world.snapToOpen(Mth.floor(target.x), Mth.floor(target.y), Mth.floor(target.z), GOAL_SNAP_RADIUS);
+        }
         if (goalPos == null) {
             return false;
         }
@@ -619,11 +658,14 @@ public class NpcNavigation {
         double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         double scale = distance < 1.0E-4 ? 0.0 : Math.min(step, distance) / distance;
         double vy = dy * scale;
-        // A wall right ahead (a stale detour, or a gap a hair too tight for the body): rise over it
-        // rather than grind against it. If that does not clear it, the stuck timer below forces a
-        // real replan that brands the blocking cell so the next route goes around it.
+        // A wall right ahead: sink to an opening below, else rise over it (a swimmer leaves the water only toward
+        // a waypoint up there); if that fails, the stuck timer below replans around the blocking cell.
         if (entity.horizontalCollision) {
-            vy = step;
+            if (dy < -0.2) {
+                vy = -step;
+            } else if (!isWaterMover() || entity.isUnderWater() || dy > 0.05) {
+                vy = step;
+            }
         }
         // Ease the velocity toward the waypoint instead of snapping straight to it, so a course change
         // curves through rather than jerking the body around like a robot. Steady straight-line travel

@@ -157,7 +157,7 @@ public class WanderController {
         int minLight = traits.avoidNight() ? traits.avoidNightLevel() : NpcValidation.MIN_LIGHT_LEVEL;
         PathWorldView world = new PathWorldView(entity.level(),
                 entity.movementSettings().avoidedBlocks(), SEEK_MAX_FALL, maxLight, minLight,
-                traits.avoidWater(), traits.avoidLava(),
+                PathWorldView.keepsOutOfWater(traits), traits.avoidLava(),
                 traits.canSwim() && !traits.avoidWater(),
                 Math.max(1, Mth.ceil(entity.getBbHeight())),
                 PathWorldView.footprintCells(entity.getBbWidth()),
@@ -263,7 +263,7 @@ public class WanderController {
         NpcTraitsSettings traits = entity.traitsSettings();
         return new PathWorldView(entity.level(), entity.movementSettings().avoidedBlocks(), SEEK_MAX_FALL,
                 NpcValidation.MAX_LIGHT_LEVEL, NpcValidation.MIN_LIGHT_LEVEL,
-                traits.avoidWater(), traits.avoidLava(), traits.canSwim() && !traits.avoidWater(),
+                PathWorldView.keepsOutOfWater(traits), traits.avoidLava(), traits.canSwim() && !traits.avoidWater(),
                 Math.max(1, Mth.ceil(entity.getBbHeight())),
                 PathWorldView.footprintCells(entity.getBbWidth()),
                 traits.canTraverseDoors());

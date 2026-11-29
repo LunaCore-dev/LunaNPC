@@ -70,7 +70,7 @@ final class CombatActionExecutor {
             case HEAL -> npc.healLuna(amount);
             case BUFF_SELF -> {
                 NpcCombatController.applyAttackEffects(level, npc, npc, action.effects());
-                engine.markStatusApplied();
+                engine.onStatusApplied();
             }
             case APPLY_STATUS -> {
                 for (LivingEntity target : targets) {
@@ -374,9 +374,11 @@ final class CombatActionExecutor {
             } catch (NumberFormatException ignored) {
             }
         }
+        net.lunacore.luna_npc.alliance.NpcAllianceManager alliances =
+                net.lunacore.luna_npc.alliance.NpcAllianceManager.get(engine.level().getServer());
         if (spawned instanceof net.minecraft.world.entity.LivingEntity living
-                && net.lunacore.luna_npc.alliance.NpcAllianceManager.get(engine.level().getServer())
-                        .classify(boss, living) != net.lunacore.luna_npc.api.NpcAlliance.Relation.MATE) {
+                && alliances.classify(boss, living) != net.lunacore.luna_npc.api.NpcAlliance.Relation.MATE
+                && java.util.Collections.disjoint(alliances.alliancesOf(boss), alliances.alliancesOf(living))) {
             issues.add("it is not allied with its summoner");
         }
         if (!issues.isEmpty()) {

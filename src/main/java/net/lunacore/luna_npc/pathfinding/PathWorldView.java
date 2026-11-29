@@ -35,6 +35,7 @@ public class PathWorldView {
     private final Level level;
     private final Set<Block> avoidedBlocks = new HashSet<>();
     private final int maxFall;
+    private int maxStepUp = 1;
     private final int maxLightLevel;
     private final int minLightLevel;
     private final boolean avoidWater;
@@ -109,6 +110,20 @@ public class PathWorldView {
 
     // The navigator hands over the cells it got stuck against so the next plan treats them as
     // walls and finds a genuinely different route. Empty for a normal, unobstructed plan.
+    // A non-swimmer stops dead in any water (NpcEntity.isMovementBlockedByLiquid), so it is never routed into it.
+    public static boolean keepsOutOfWater(net.lunacore.luna_npc.api.NpcTraitsSettings traits) {
+        return traits.avoidWater() || !traits.canSwim();
+    }
+
+    // Whole blocks a jump of that height clears (its apex is about the height): 1.25 climbs one, 0 none.
+    public static int climbableBlocks(float jumpHeight) {
+        return Math.max(0, Mth.floor(jumpHeight - 0.05F));
+    }
+
+    public void climbUpTo(int blocks) {
+        maxStepUp = Math.max(0, blocks);
+    }
+
     public void avoidCells(Set<Long> cells) {
         this.avoidedCells = cells;
     }
@@ -275,10 +290,15 @@ public class PathWorldView {
         if (isStandable(nx, y, nz)) {
             return y;
         }
-        // Stepping up one block: the source column needs one more block of air above the body (at
-        // y + clearance) to rise through, and the destination must fit the whole body.
-        if (isPassable(x, y + clearance, z) && isStandable(nx, y + 1, nz)) {
-            return y + 1;
+        // Stepping up as high as the jump clears: the source column needs air above the body to rise
+        // through, and the destination must fit the whole body.
+        for (int up = 1; up <= maxStepUp; up++) {
+            if (!isPassable(x, y + clearance + up - 1, z)) {
+                break;
+            }
+            if (isStandable(nx, y + up, nz)) {
+                return y + up;
+            }
         }
         if (hasHeadroom(nx, y, nz)) {
             for (int drop = 1; drop <= maxFall; drop++) {

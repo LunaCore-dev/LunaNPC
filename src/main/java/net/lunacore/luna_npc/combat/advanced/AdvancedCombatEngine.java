@@ -73,18 +73,13 @@ public final class AdvancedCombatEngine {
     private String activePhaseId = "";
     private String pendingPhaseId;
 
-    private boolean evCombatStart;
-    private boolean evTargetAcquired;
-    private boolean evTargetLost;
-    private boolean evTookDamage;
-    private boolean evDealtDamage;
-    private boolean evKilledTarget;
-    private boolean evAddDied;
-    private boolean evAllAddsDead;
-    private boolean evInterrupted;
-    private boolean evTargetAction;
-    private boolean evStatusApplied;
-    private boolean evPhaseEntered;
+    // Events raised while the rules run land in the next tick's set, so a rule's own kill or summon still fires.
+    private java.util.EnumSet<TickEvent> events = java.util.EnumSet.noneOf(TickEvent.class);
+    private java.util.EnumSet<TickEvent> nextEvents = java.util.EnumSet.noneOf(TickEvent.class);
+    private boolean evaluating;
+    private LivingEntity watchedTarget;
+    private boolean watchedSwinging;
+    private boolean watchedUsingItem;
     private final java.util.Set<String> elapsedTimers = new java.util.HashSet<>();
     private final List<int[]> damageBurstLog = new ArrayList<>();
 
@@ -120,7 +115,9 @@ public final class AdvancedCombatEngine {
         LivingEntity primary = updatePrimaryTarget(advanced);
         applyPendingPhase(advanced);
         primary = tickSafetyNet(advanced, primary);
+        watchTargetActions(primary);
         CombatContext ctx = new CombatContext(this, primary);
+        evaluating = true;
         evaluateRules(ctx);
         evaluatePhaseSwitches(advanced, ctx);
         runScheduled();
@@ -134,7 +131,11 @@ public final class AdvancedCombatEngine {
             faceEntity(primary);
         }
         prevHpPercent = hpPercent();
-        clearTickEvents();
+        evaluating = false;
+        java.util.EnumSet<TickEvent> consumed = events;
+        consumed.clear();
+        events = nextEvents;
+        nextEvents = consumed;
     }
 
     private void syncRules(NpcAdvancedCombat advanced) {
@@ -207,14 +208,14 @@ public final class AdvancedCombatEngine {
         if (current != null && !valid) {
             controller.disengage();
             current = null;
-            evTargetLost = true;
+            raise(TickEvent.TARGET_LOST);
         }
         if (current == null) {
             LivingEntity nearest = nearestEligibleHostile();
             if (nearest != null) {
                 controller.engage(nearest);
                 current = nearest;
-                evTargetAcquired = true;
+                raise(TickEvent.TARGET_ACQUIRED);
             }
         }
         boolean nowInCombat = current != null;
@@ -222,8 +223,8 @@ public final class AdvancedCombatEngine {
             inCombat = true;
             combatStartTick = npc.tickCount;
             prevHpPercent = hpPercent();
-            evCombatStart = true;
-            evPhaseEntered = true;
+            raise(TickEvent.COMBAT_START);
+            raise(TickEvent.PHASE_ENTERED);
             for (RuleSlot slot : ruleSlots) {
                 slot.firedOnce = false;
             }
@@ -258,7 +259,7 @@ public final class AdvancedCombatEngine {
         pendingPhaseId = null;
         if (!next.equals(activePhaseId) && advanced.phase(next) != null) {
             activePhaseId = next;
-            evPhaseEntered = true;
+            raise(TickEvent.PHASE_ENTERED);
         }
     }
 
@@ -372,26 +373,26 @@ public final class AdvancedCombatEngine {
                 int period = Math.max(1, Mth.ceil(trigger.seconds() * 20.0F));
                 yield inCombat && (npc.tickCount - combatStartTick) % period == 0;
             }
-            case ON_COMBAT_START -> evCombatStart;
+            case ON_COMBAT_START -> events.contains(TickEvent.COMBAT_START);
             case ON_HP_CROSSES -> prevHpPercent > trigger.threshold() && hpPercent() <= trigger.threshold();
-            case ON_TOOK_DAMAGE -> evTookDamage;
-            case ON_DEALT_DAMAGE -> evDealtDamage;
-            case ON_KILLED_TARGET -> evKilledTarget;
-            case ON_ADD_DIED -> evAddDied;
-            case ON_ALL_ADDS_DEAD -> evAllAddsDead;
-            case ON_TARGET_ACQUIRED -> evTargetAcquired;
-            case ON_TARGET_LOST -> evTargetLost;
+            case ON_TOOK_DAMAGE -> events.contains(TickEvent.TOOK_DAMAGE);
+            case ON_DEALT_DAMAGE -> events.contains(TickEvent.DEALT_DAMAGE);
+            case ON_KILLED_TARGET -> events.contains(TickEvent.KILLED_TARGET);
+            case ON_ADD_DIED -> events.contains(TickEvent.ADD_DIED);
+            case ON_ALL_ADDS_DEAD -> events.contains(TickEvent.ALL_ADDS_DEAD);
+            case ON_TARGET_ACQUIRED -> events.contains(TickEvent.TARGET_ACQUIRED);
+            case ON_TARGET_LOST -> events.contains(TickEvent.TARGET_LOST);
             case ON_TIMER_ELAPSED -> elapsedTimers.contains(trigger.key());
-            case ON_INTERRUPTED -> evInterrupted;
-            case ON_TARGET_ACTION -> evTargetAction;
-            case ON_STATUS_APPLIED -> evStatusApplied;
+            case ON_INTERRUPTED -> events.contains(TickEvent.INTERRUPTED);
+            case ON_TARGET_ACTION -> events.contains(TickEvent.TARGET_ACTION);
+            case ON_STATUS_APPLIED -> events.contains(TickEvent.STATUS_APPLIED);
             case ON_SURROUNDED -> hostiles.size() >= trigger.threshold();
             case ON_DAMAGE_BURST -> damageInWindow() >= trigger.threshold();
             case ON_ENRAGE_TIMER -> {
                 int at = Math.max(1, Mth.ceil(trigger.seconds() * 20.0F));
                 yield inCombat && npc.tickCount - combatStartTick == at;
             }
-            case ON_PHASE_ENTERED -> evPhaseEntered;
+            case ON_PHASE_ENTERED -> events.contains(TickEvent.PHASE_ENTERED);
         };
     }
 
@@ -631,7 +632,7 @@ public final class AdvancedCombatEngine {
         if (current != null) {
             controller.giveUpOn(current);
             nowIgnored.add(current.getUUID());
-            evTargetLost = true;
+            raise(TickEvent.TARGET_LOST);
         }
         controller.disengage();
         ignored = nowIgnored;
@@ -648,7 +649,7 @@ public final class AdvancedCombatEngine {
         java.util.Set<UUID> nowIgnored = new java.util.HashSet<>(ignored);
         nowIgnored.add(current.getUUID());
         ignored = nowIgnored;
-        evTargetLost = true;
+        raise(TickEvent.TARGET_LOST);
     }
 
     // Queues a switch to that phase for the next tick; false when there is no such phase.
@@ -669,10 +670,6 @@ public final class AdvancedCombatEngine {
         return controller.target() == null ? 0.0F : controller.chaseProgress().ticksWithoutProgress() / 20.0F;
     }
 
-    void markStatusApplied() {
-        evStatusApplied = true;
-    }
-
     NpcCombatController controller() {
         return controller;
     }
@@ -681,20 +678,20 @@ public final class AdvancedCombatEngine {
 
     public void onTookDamage(float amount, LivingEntity attacker) {
         lastHitTick = npc.tickCount;
-        evTookDamage = true;
+        raise(TickEvent.TOOK_DAMAGE);
         damageBurstLog.add(new int[]{npc.tickCount, Mth.ceil(amount)});
         if (attacker != null) {
             damageByAttacker.merge(attacker.getUUID(), amount, Float::sum);
         }
         if (npc.tickCount < castingUntilTick) {
-            evInterrupted = true;
+            raise(TickEvent.INTERRUPTED);
         }
     }
 
     public void onDealtDamage(LivingEntity victim) {
-        evDealtDamage = true;
+        raise(TickEvent.DEALT_DAMAGE);
         if (victim != null && (victim.isDeadOrDying() || victim.isRemoved())) {
-            evKilledTarget = true;
+            raise(TickEvent.KILLED_TARGET);
         }
     }
 
@@ -802,9 +799,9 @@ public final class AdvancedCombatEngine {
             return entity == null || !entity.isAlive();
         });
         if (summons.size() < before) {
-            evAddDied = true;
+            raise(TickEvent.ADD_DIED);
             if (summons.isEmpty()) {
-                evAllAddsDead = true;
+                raise(TickEvent.ALL_ADDS_DEAD);
             }
         }
     }
@@ -819,19 +816,32 @@ public final class AdvancedCombatEngine {
         return total;
     }
 
-    private void clearTickEvents() {
-        evCombatStart = false;
-        evTargetAcquired = false;
-        evTargetLost = false;
-        evTookDamage = false;
-        evDealtDamage = false;
-        evKilledTarget = false;
-        evAddDied = false;
-        evAllAddsDead = false;
-        evInterrupted = false;
-        evTargetAction = false;
-        evStatusApplied = false;
-        evPhaseEntered = false;
+    private void raise(TickEvent event) {
+        (evaluating ? nextEvents : events).add(event);
+    }
+
+    // The primary target starting a swing or an item use (bow draw, shield, eating) counts as it acting.
+    private void watchTargetActions(LivingEntity primary) {
+        if (primary == null) {
+            watchedTarget = null;
+            return;
+        }
+        boolean swinging = primary.isSwinging();
+        boolean usingItem = primary.isUsingItem();
+        if (primary == watchedTarget && ((swinging && !watchedSwinging) || (usingItem && !watchedUsingItem))) {
+            raise(TickEvent.TARGET_ACTION);
+        }
+        watchedTarget = primary;
+        watchedSwinging = swinging;
+        watchedUsingItem = usingItem;
+    }
+
+    public void onStatusApplied() {
+        raise(TickEvent.STATUS_APPLIED);
+    }
+
+    private enum TickEvent {
+        COMBAT_START, TARGET_ACQUIRED, TARGET_LOST, TOOK_DAMAGE, DEALT_DAMAGE, KILLED_TARGET, ADD_DIED, ALL_ADDS_DEAD, INTERRUPTED, TARGET_ACTION, STATUS_APPLIED, PHASE_ENTERED
     }
 
     private void faceEntity(LivingEntity entity) {
