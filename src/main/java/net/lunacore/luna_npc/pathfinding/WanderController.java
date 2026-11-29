@@ -276,7 +276,10 @@ public class WanderController {
         // the ring area instead of clustering them at the inner edge.
         double distance = Math.sqrt(Mth.lerp(entity.getRandom().nextDouble(),
                 minDistance * minDistance, (double) wander.radius() * wander.radius()));
-        return entity.position().add(Math.cos(angle) * distance, 0.0, Math.sin(angle) * distance);
+        Vec3 point = entity.position().add(Math.cos(angle) * distance, 0.0, Math.sin(angle) * distance);
+        // A point at the flyer's own height would keep one that starts on the ground skimming it forever.
+        return "air".equals(entity.effectiveMovementType())
+                ? new Vec3(point.x, entity.navigation().preferredFlightY(), point.z) : point;
     }
 
     private int nextDelayTicks(NpcWanderSettings wander) {
