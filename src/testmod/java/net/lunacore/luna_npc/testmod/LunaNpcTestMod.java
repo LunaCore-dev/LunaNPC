@@ -41,6 +41,7 @@ public final class LunaNpcTestMod implements ModInitializer {
                         .then(Commands.literal("advancedphases").executes(context -> run(context.getSource(), AdvancedPhaseSetups::setUp)))
                         .then(Commands.literal("access").executes(context -> run(context.getSource(), AccessSetups::setUp)))
                         .then(Commands.literal("skin").executes(context -> run(context.getSource(), SkinSetups::setUp)))
+                        .then(Commands.literal("boss").executes(context -> run(context.getSource(), BossSetups::setUp)))
                         .then(Commands.literal("advancedboss").executes(context -> run(context.getSource(), AdvancedBossSetups::setUp)))
                         .then(Commands.literal("fights").executes(context -> run(context.getSource(), FightSetups::setUp)))
                         .then(Commands.literal("track")
@@ -130,7 +131,7 @@ public final class LunaNpcTestMod implements ModInitializer {
         skins.all().stream().filter(skin -> skin.name().startsWith(SkinSetups.NAME_PREFIX)).toList()
                 .forEach(skin -> skins.delete(skin.id()));
         AllianceRegistry alliances = LunaNpcApi.alliances(server);
-        alliances.all().stream().filter(alliance -> alliance.name().equals(BodyguardSetups.ALL_PLAYERS_ALLIANCE))
+        alliances.all().stream().filter(alliance -> alliance.name().startsWith("LunaNPC Test:"))
                 .toList().forEach(alliance -> alliances.delete(alliance.id()));
         int definitions = tests.size() - kept.size();
         source.sendSuccess(() -> Component.literal("§aRemoved " + definitions + " test NPC definitions ("

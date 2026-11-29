@@ -368,6 +368,7 @@ public class CombatGraphScreen extends LunaScreen {
             lines.add(switchSummary(line));
         }
         switchCard.lines = lines;
+        switchCard.switches = List.copyOf(switches);
     }
 
     private String switchSummary(NpcPhaseSwitch line) {

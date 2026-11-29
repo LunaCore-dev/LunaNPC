@@ -44,6 +44,8 @@ public class CombatRuleGraphWidget extends AbstractWidget {
     private static final int GOLD = 0xFFE0C060;
     private static final int TEXT_COLOR = 0xFFEDEDF2;
     private static final int MUTED_COLOR = 0xFF9A9AA6;
+    private static final int WIRE_COLOR = 0xFF6A6A72;
+    private static final float WIRE_LABEL_MIN_ZOOM = 0.55F;
 
     private static final int CAT_LIFECYCLE = 0xFF3C4E78;
     private static final int CAT_TIMING = 0xFF2F6E6A;
@@ -392,6 +394,7 @@ public class CombatRuleGraphWidget extends AbstractWidget {
         for (int f = 0; f < frames.size(); f++) {
             extractFrame(graphics, font, f);
         }
+        extractWires(graphics, font);
         extractSwitchCard(graphics, font);
         for (int f = 0; f < frames.size(); f++) {
             extractCards(graphics, font, f);
@@ -458,6 +461,83 @@ public class CombatRuleGraphWidget extends AbstractWidget {
             graphics.text(font, clip(font, Component.translatable("gui.luna_npc.combat.graph.empty_frame").getString(),
                     rect[2] - 8), 4, FRAME_HEADER + FRAME_INFO + 6, MUTED_COLOR);
         }
+        pose.popMatrix();
+    }
+
+    // The start arrow, every switch line (from its phase, or from the card for "any") and every Go to phase action.
+    private void extractWires(GuiGraphicsExtractor graphics, Font font) {
+        java.util.Map<String, Integer> byId = new java.util.HashMap<>();
+        for (int f = 0; f < frames.size(); f++) {
+            if (!frames.get(f).shared()) {
+                byId.put(frames.get(f).phaseId, f);
+            }
+        }
+        boolean cardSelected = selection == Selection.SWITCH;
+        int cardRight = switchCard.x + SWITCH_W;
+        Integer start = byId.get(startPhaseId.get());
+        if (start != null) {
+            wire(graphics, font, cardRight, switchCard.y + FRAME_HEADER + 7, start, "★", cardSelected ? GOLD : WIRE_COLOR);
+        }
+        for (int i = 0; i < switchCard.switches.size(); i++) {
+            net.lunacore.luna_npc.api.NpcPhaseSwitch line = switchCard.switches.get(i);
+            Integer to = byId.get(line.toPhaseId());
+            if (to == null) {
+                continue;
+            }
+            String label = Component.translatable("gui.luna_npc.combat.trigger."
+                    + line.trigger().type().getSerializedName()).getString()
+                    + (line.conditions().isEmpty() ? "" : " +" + line.conditions().size());
+            Integer from = line.fromAnyPhase() ? null : byId.get(line.fromPhaseId());
+            if (from == null) {
+                int y = switchCard.y + FRAME_HEADER + 7 + (i + 1) * SWITCH_LINE_H;
+                wire(graphics, font, cardRight, y, to, label, cardSelected ? GOLD : WIRE_COLOR);
+            } else {
+                int[] rect = frameRect(from);
+                boolean lit = cardSelected || (selection == Selection.FRAME && selectedFrame == from);
+                wire(graphics, font, rect[0] + rect[2], rect[1] + FRAME_HEADER + 4 + i * 3, to, label,
+                        lit ? GOLD : WIRE_COLOR);
+            }
+        }
+        for (int f = 0; f < frames.size(); f++) {
+            List<NpcCombatRule> rules = frames.get(f).rules;
+            for (int r = 0; r < rules.size(); r++) {
+                NpcCombatRule rule = rules.get(r);
+                for (net.lunacore.luna_npc.api.NpcCombatAction action : rule.actions()) {
+                    Integer to = action.type() == net.lunacore.luna_npc.api.NpcCombatActionType.GO_TO_PHASE
+                            ? byId.get(action.stringArg()) : null;
+                    if (to == null) {
+                        continue;
+                    }
+                    boolean lit = selection == Selection.RULE && selectedFrame == f && selectedRule == r;
+                    wire(graphics, font, rule.graphX() + BOX_WIDTH, rule.graphY() + BOX_HEIGHT / 2, to,
+                            Component.translatable("gui.luna_npc.combat.action.go_to_phase").getString(),
+                            lit ? GOLD : WIRE_COLOR);
+                }
+            }
+        }
+    }
+
+    // A wire from a world point into the target frame's header, with its label at the halfway point.
+    private void wire(GuiGraphicsExtractor graphics, Font font, int fromX, int fromY, int targetFrame, String label,
+                      int color) {
+        int[] rect = frameRect(targetFrame);
+        int x0 = screenX(fromX);
+        int y0 = screenY(fromY);
+        int x3 = screenX(rect[0]);
+        int y3 = screenY(rect[1] + FRAME_HEADER / 2.0);
+        GraphWires.bezier(graphics, x0, y0, x3, y3, zoom >= 0.9F ? 2 : 1, color);
+        GraphWires.arrowInto(graphics, x3, y3, color);
+        if (zoom < WIRE_LABEL_MIN_ZOOM || label.isEmpty()) {
+            return;
+        }
+        int[] mid = GraphWires.midpoint(x0, y0, x3, y3);
+        org.joml.Matrix3x2fStack pose = graphics.pose();
+        pose.pushMatrix();
+        pose.translate(mid[0], mid[1]);
+        pose.scale(zoom * 0.8F, zoom * 0.8F);
+        int width = font.width(label);
+        graphics.fill(-width / 2 - 2, -6, width / 2 + 2, 5, CANVAS_BG);
+        graphics.text(font, Component.literal(label), -width / 2, -4, color == GOLD ? GOLD : MUTED_COLOR);
         pose.popMatrix();
     }
 

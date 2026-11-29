@@ -35,6 +35,11 @@ final class FightTracker {
 
     static void register() {
         ServerTickEvents.END_SERVER_TICK.register(FightTracker::tick);
+        net.lunacore.luna_npc.api.LunaNpcEvents.onCombatEvent((npc, tag, target) -> {
+            if (active != null && npc instanceof Entity entity) {
+                active.event("custom", entity, entity.position(), tag);
+            }
+        });
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
             if (active != null && entity instanceof Projectile projectile && projectile.getOwner() != null) {
                 active.event("shot", projectile.getOwner(), projectile.position(), null);
@@ -141,6 +146,8 @@ final class FightTracker {
             Float before = lastHealth.put(living.getUUID(), living.getHealth());
             if (before != null && living.getHealth() < before - 0.01F) {
                 event("hurt", living, living.position(), String.valueOf(round(before - living.getHealth())));
+            } else if (before != null && living.getHealth() > before + 0.01F) {
+                event("heal", living, living.position(), String.valueOf(round(living.getHealth() - before)));
             }
             boolean swinging = living.isSwinging();
             if (swinging && !Boolean.TRUE.equals(lastSwing.get(living.getUUID()))) {
