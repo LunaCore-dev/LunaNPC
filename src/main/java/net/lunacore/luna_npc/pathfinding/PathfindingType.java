@@ -57,19 +57,6 @@ public enum PathfindingType {
         };
     }
 
-    // For the walk command's comparison print: effectively uncapped budgets, bounded only by a
-    // safety valve so a truly unreachable target cannot freeze the server. Display only — real
-    // NPCs always run the capped planners above.
-    public PathPlanner createDiagnosticPlanner() {
-        int budget = 250_000;
-        return switch (this) {
-            case VANILLA -> new AStarPlanner(false, 1.5F, budget);
-            case ENHANCED -> new AStarPlanner(true, 1.0F, budget);
-            case THETA_STAR -> new ThetaStarPlanner(new AStarPlanner(true, 1.0F, budget));
-            case HIERARCHICAL -> new HierarchicalPlanner(budget / 10, 4096);
-        };
-    }
-
     public static PathfindingType byId(String id) {
         for (PathfindingType type : values()) {
             if (type.id.equals(id)) {

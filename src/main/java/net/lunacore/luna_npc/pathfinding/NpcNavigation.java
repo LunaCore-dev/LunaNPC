@@ -41,6 +41,7 @@ public class NpcNavigation {
     private static final int MAX_FALL = 3;
     private static final int STUCK_TICKS_BEFORE_REPLAN = 40;
     private static final int MAX_REPLANS = 4;
+    private static final double VOLUME_STUCK_HEADWAY = 0.3;
     private static final int MAX_STALE_CHAINS = 3;
     private static final int MAX_STALE_CHAINS_SCRIPTED = 8;
     private static final float TURN_DEGREES_PER_TICK = 45.0F;
@@ -715,18 +716,18 @@ public class NpcNavigation {
         faceTowards(dx, dz);
 
         trackOverallProgress();
+        // Measured over a window, not per tick: a body pinned in a corner still bobs, and that is no headway.
+        if (++stuckTicks <= STUCK_TICKS_BEFORE_REPLAN) {
+            return;
+        }
         double movedSquared = Mth.square(entity.getX() - lastX) + Mth.square(entity.getY() - lastY)
                 + Mth.square(entity.getZ() - lastZ);
+        double minimumHeadway = Math.min(VOLUME_STUCK_HEADWAY, step * STUCK_TICKS_BEFORE_REPLAN * 0.25);
+        stuckTicks = 0;
         lastX = entity.getX();
         lastY = entity.getY();
         lastZ = entity.getZ();
-        if (movedSquared < 1.0E-4) {
-            stuckTicks++;
-        } else {
-            stuckTicks = 0;
-        }
-        if (stuckTicks > STUCK_TICKS_BEFORE_REPLAN) {
-            stuckTicks = 0;
+        if (movedSquared < minimumHeadway * minimumHeadway) {
             markVolumeObstacle(waypoint);
             if (++replans > MAX_REPLANS || !planVolume()) {
                 stop();

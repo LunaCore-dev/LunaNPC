@@ -23,6 +23,9 @@ import net.minecraft.world.level.material.FluidState;
 // fit, so a big NPC never threads a gap it couldn't actually swim through.
 public class VolumeWorldView {
 
+    // Half a player-wide body plus the drift of eased steering off the straight line.
+    private static final double LINE_BODY_HALF_WIDTH = 0.4;
+
     private final Level level;
     private final Set<Block> avoidedBlocks = new HashSet<>();
     // The fluids this mover travels. A water NPC swims water; a lava-dweller swims lava; a flyer
@@ -243,16 +246,29 @@ public class VolumeWorldView {
     // A clear straight line between two cells: the body box fits at every sampled step. Lets the
     // planner string-pull its 6-connected route into smooth diagonal swims.
     public boolean isLineClear(BlockPos from, BlockPos to) {
-        int steps = Math.max(1, (int) Math.ceil(Math.sqrt(from.distSqr(to)) * 2.0));
+        int steps = Math.max(1, (int) Math.ceil(Math.sqrt(from.distSqr(to)) * 4.0));
         for (int i = 0; i <= steps; i++) {
             double t = (double) i / steps;
-            int x = Mth.floor(Mth.lerp(t, from.getX(), to.getX()) + 0.5);
+            double x = Mth.lerp(t, from.getX(), to.getX());
             double height = Mth.lerp(t, from.getY(), to.getY());
-            int y = Mth.floor(height);
-            int z = Mth.floor(Mth.lerp(t, from.getZ(), to.getZ()) + 0.5);
-            // Between two cell heights the body spans both, so a slope through a tight hole is not clear.
-            if (!fits(x, y, z) || (height - y > 1.0E-3 && !fits(x, y + 1, z))) {
+            double z = Mth.lerp(t, from.getZ(), to.getZ());
+            if (!bodyFitsAround(x, height, z)) {
                 return false;
+            }
+        }
+        return true;
+    }
+
+    // Every cell the body overlaps around a point on a line: a diagonal past two blocks touching at their corners
+    // touches both, so it is never taken for clear.
+    private boolean bodyFitsAround(double x, double height, double z) {
+        int y = Mth.floor(height);
+        boolean spansTwoHeights = height - y > 1.0E-3;
+        for (int cellX = Mth.floor(x + 0.5 - LINE_BODY_HALF_WIDTH); cellX <= Mth.floor(x + 0.5 + LINE_BODY_HALF_WIDTH); cellX++) {
+            for (int cellZ = Mth.floor(z + 0.5 - LINE_BODY_HALF_WIDTH); cellZ <= Mth.floor(z + 0.5 + LINE_BODY_HALF_WIDTH); cellZ++) {
+                if (!fits(cellX, y, cellZ) || (spansTwoHeights && !fits(cellX, y + 1, cellZ))) {
+                    return false;
+                }
             }
         }
         return true;

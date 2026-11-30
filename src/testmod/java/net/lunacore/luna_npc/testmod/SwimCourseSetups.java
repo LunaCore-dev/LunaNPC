@@ -20,8 +20,8 @@ import net.lunacore.luna_npc.api.NpcRoutePoint;
 import net.lunacore.luna_npc.api.NpcRouteSpeed;
 import net.lunacore.luna_npc.api.RouteRegistry;
 
-// /lunatest swimcourse: walled pools, each with one obstacle, swum back and forth on a patrol route by a water NPC.
-// Every pool is passable for its swimmer, so a pool it never finishes is a bug.
+// /lunatest swimcourse: walled pools, each with one obstacle, swum back and forth on a patrol route. Every pool
+// but the bar is passable for its swimmer, so a pool it never finishes is a bug.
 final class SwimCourseSetups {
 
     private static final int WIDTH = 9;
@@ -29,12 +29,17 @@ final class SwimCourseSetups {
     private static final int DEPTH = 6;
     private static final int LENGTH = 35;
     private static final int OBSTACLE = 16;
+    private static final int SWIM_ROUTE_UP = -3;
 
     private SwimCourseSetups() {
     }
 
     private record Pool(String name, String what, Consumer<NpcDefinition> configure,
-                        Consumer<NavCourseSetups.Builder> obstacle) {
+                        Consumer<NavCourseSetups.Builder> obstacle, int routeUp) {
+
+        Pool(String name, String what, Consumer<NpcDefinition> configure, Consumer<NavCourseSetups.Builder> obstacle) {
+            this(name, what, configure, obstacle, SWIM_ROUTE_UP);
+        }
     }
 
     static int setUp(CommandSourceStack source) {
@@ -65,14 +70,23 @@ final class SwimCourseSetups {
                         }
                     }
                 }),
-                new Pool("TestSwimBar", "a dry 1-wide land bar splits the pool: hops over it.", npc -> {
-                }, b -> {
-                    for (int across = 0; across < WIDTH; across++) {
-                        for (int up = -DEPTH; up < 0; up++) {
-                            b.set(OBSTACLE, across, up, stone);
+                new Pool("TestSwimZigzag", "a staircase wall whose blocks touch only at the corners: swims round its end.",
+                        npc -> {
+                        }, b -> {
+                    for (int step = 0; step < WIDTH - 1; step++) {
+                        for (int up = -DEPTH; up < 5; up++) {
+                            b.set(OBSTACLE - 4 + step, step, up, stone);
                         }
                     }
-                }));
+                }),
+                new Pool("TestSwimBar", "a dry 1-wide land bar splits the pool: land is a wall to a water NPC, turns back.",
+                        npc -> {
+                        }, SwimCourseSetups::landBar),
+                new Pool("TestSwimLander", "land NPC that swims, same bar, a rim too high to walk: climbs over the bar.",
+                        npc -> npc.setMovement(npc.movement().withMovementType("ground")), b -> {
+                    landBar(b);
+                    raisedRim(b);
+                }, -1));
 
         int firstSide = -(pools.size() * PITCH) / 2;
         // Raised tanks, so the full depth fits above the bottom of the world (a superflat floor is at y -64).
@@ -98,8 +112,8 @@ final class SwimCourseSetups {
                     floorY);
             pool.obstacle().accept(builder);
             List<NpcRoutePoint> points = new ArrayList<>();
-            points.add(NpcRoutePoint.at(builder.at(2, WIDTH / 2, -3)).withWaitSeconds(1));
-            points.add(NpcRoutePoint.at(builder.at(LENGTH - 3, WIDTH / 2, -3)).withWaitSeconds(1));
+            points.add(NpcRoutePoint.at(builder.at(2, WIDTH / 2, pool.routeUp())).withWaitSeconds(1));
+            points.add(NpcRoutePoint.at(builder.at(LENGTH - 3, WIDTH / 2, pool.routeUp())).withWaitSeconds(1));
             String routeName = PatrolSetups.ROUTE_PREFIX + pool.name();
             NpcRoute existing = routes.byName(routeName);
             if (existing != null) {
@@ -114,12 +128,35 @@ final class SwimCourseSetups {
             pool.configure().accept(npc);
             npc.setJobs(NpcJobSettings.patrol(
                     new NpcPatrolSubType(100, routeId, NpcPatrolMode.PING_PONG, NpcPatrolSpeed.ROUTE)));
-            TestNpcs.spawn(level, npc, builder.at(2, WIDTH / 2, -3));
+            TestNpcs.spawn(level, npc, builder.at(2, WIDTH / 2, pool.routeUp()));
             TestNpcs.report(source, npc, pool.what());
         }
         source.sendSuccess(() -> Component.literal("§aSwim course set up. §7/lunatest track 90 records the laps."),
                 false);
         return pools.size();
+    }
+
+    private static void landBar(NavCourseSetups.Builder builder) {
+        for (int across = 0; across < WIDTH; across++) {
+            for (int up = -DEPTH; up < 0; up++) {
+                builder.set(OBSTACLE, across, up, Blocks.STONE.defaultBlockState());
+            }
+        }
+    }
+
+    // Two blocks above the water, so a land NPC cannot climb out and walk round the pool.
+    private static void raisedRim(NavCourseSetups.Builder builder) {
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        for (int up = 0; up < 2; up++) {
+            for (int forward = -1; forward <= LENGTH; forward++) {
+                builder.set(forward, -1, up, stone);
+                builder.set(forward, WIDTH, up, stone);
+            }
+            for (int across = 0; across < WIDTH; across++) {
+                builder.set(-1, across, up, stone);
+                builder.set(LENGTH, across, up, stone);
+            }
+        }
     }
 
     private static void wallAcross(NavCourseSetups.Builder builder, BlockState state) {
