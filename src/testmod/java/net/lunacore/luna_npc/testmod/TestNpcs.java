@@ -54,9 +54,13 @@ final class TestNpcs {
     // setup always unfolds in front of whoever runs it (RCON: use "execute positioned ... run").
     record Layout(Vec3 origin, double yawRadians) {
 
+        // Snapped to the block grid and the nearest compass direction, or courses come out diagonal and leaky.
         static Layout of(CommandSourceStack source) {
             Vec2 rotation = source.getRotation();
-            return new Layout(source.getPosition(), Math.toRadians(rotation.y));
+            Vec3 position = source.getPosition();
+            double yaw = Math.round(rotation.y / 90.0) * 90.0;
+            return new Layout(new Vec3(Mth.floor(position.x), position.y, Mth.floor(position.z)),
+                    Math.toRadians(yaw));
         }
 
         Vec3 at(double forward, double side) {

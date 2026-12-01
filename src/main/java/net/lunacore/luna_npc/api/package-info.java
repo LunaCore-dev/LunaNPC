@@ -17,9 +17,11 @@
 // {@code NpcRangeComparator} / {@code NpcAttackRange} enums. Combat also carries the close/long range
 // switch ({@code NpcRangeSwitch} of priority {@code NpcRangeRule}s) inside {@code NpcCombatSettings}.
 // {@code NpcCombatMode} chooses SIMPLE vs the node-based ADVANCED combat ({@code NpcAdvancedCombat}: an
-// attack library of {@code NpcCombatAttack}s and a flat list of {@code NpcCombatRule}s, each a
-// {@code NpcCombatTrigger} + {@code NpcCombatCondition}s (value-vs-value over {@code NpcValueSource}) +
-// {@code NpcCombatAction}s targeting via {@code NpcTargetSelector} and placed via {@code NpcCombatPlacement}).
+// attack library of {@code NpcCombatAttack}s, {@code NpcCombatPhase}s of {@code NpcCombatRule}s with one active at a
+// time plus shared rules, and {@code NpcPhaseSwitch} lines; each rule is a {@code NpcCombatTrigger} +
+// {@code NpcCombatCondition}s (value-vs-value over {@code NpcValueSource}) + {@code NpcCombatAction}s targeting via
+// {@code NpcTargetSelector} and placed via {@code NpcCombatPlacement}). {@code NpcInstance.activeCombatPhase()}
+// reads the running phase.
 //
 // In-game stick access control lives in {@link net.lunacore.luna_npc.api.StickPermissions} (via
 // {@code LunaNpcApi.permissions(server)}): per-{@code LunaStick} grants to players or alliances, plus the

@@ -2,32 +2,22 @@ package net.lunacore.luna_npc.command;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
-import java.util.List;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
-import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.phys.Vec3;
 import net.lunacore.luna_npc.LunaNpc;
-import net.lunacore.luna_npc.LunaNpcConfig;
 import net.lunacore.luna_npc.api.NpcBodyguardMode;
 import net.lunacore.luna_npc.api.NpcJobType;
-import net.lunacore.luna_npc.entity.LunaNpcEntities;
 import net.lunacore.luna_npc.entity.NpcEntity;
-import net.lunacore.luna_npc.pathfinding.NpcPath;
-import net.lunacore.luna_npc.pathfinding.PathWorldView;
-import net.lunacore.luna_npc.pathfinding.PathfindingType;
 
 public final class LunaNpcCommand {
 
@@ -39,11 +29,6 @@ public final class LunaNpcCommand {
             LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("lunanpc")
                     .then(Commands.literal("info").executes(LunaNpcCommand::showInfo))
                     .then(bodyguardCommand());
-            // The walk/run test commands are debug tools: without pathfinding_debug in
-            // config/luna_npc.json they do not exist at all.
-            if (LunaNpcConfig.pathfindingDebug()) {
-                root.then(moveCommand("walk", false)).then(moveCommand("run", true));
-            }
             dispatcher.register(root);
         });
     }
@@ -96,81 +81,6 @@ public final class LunaNpcCommand {
         int reached = count;
         context.getSource().sendSuccess(() -> Component.literal("Updated " + reached + " bodyguard(s)"), true);
         return reached;
-    }
-
-    // /lunanpc walk|run <lid> <pos>|here — sends every spawned entity of that NPC in the
-    // sender's dimension pathfinding to the position; a debug-only navigation test tool.
-    private static LiteralArgumentBuilder<CommandSourceStack> moveCommand(String name, boolean run) {
-        return Commands.literal(name)
-                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                .then(Commands.argument("lid", LongArgumentType.longArg(0))
-                        .then(Commands.literal("here").executes(context ->
-                                moveNpcs(context, context.getSource().getPosition(), run)))
-                        .then(Commands.argument("pos", Vec3Argument.vec3()).executes(context ->
-                                moveNpcs(context, Vec3Argument.getVec3(context, "pos"), run))));
-    }
-
-    private static int moveNpcs(CommandContext<CommandSourceStack> context, Vec3 target, boolean run) {
-        long lunaId = LongArgumentType.getLong(context, "lid");
-        List<? extends NpcEntity> entities = context.getSource().getLevel()
-                .getEntities(LunaNpcEntities.NPC, entity -> entity.lunaId() == lunaId);
-        int moving = 0;
-        for (NpcEntity entity : entities) {
-            if (entity.navigation().moveTo(target, run)) {
-                moving++;
-            }
-        }
-        if (entities.isEmpty()) {
-            context.getSource().sendFailure(Component.literal("No spawned NPC with LID " + lunaId
-                    + " in this dimension"));
-            return 0;
-        }
-        int count = moving;
-        context.getSource().sendSuccess(() -> Component.literal(count + "/" + entities.size()
-                + " NPC(s) moving towards " + String.format(java.util.Locale.ROOT,
-                "%.1f %.1f %.1f", target.x, target.y, target.z)), false);
-        printPlannerComparison(context.getSource(), entities.getFirst(), target);
-        return count;
-    }
-
-    // Debug companion of the walk command (pathfinding_debug only): plans the same route with
-    // every algorithm on an effectively uncapped budget and prints what each one would find.
-    // Display only — the NPC itself always runs its own capped planner.
-    private static void printPlannerComparison(CommandSourceStack source, NpcEntity entity, Vec3 target) {
-        PathWorldView world = new PathWorldView(entity.level(),
-                entity.movementSettings().avoidedBlocks(), 3,
-                net.lunacore.luna_npc.npc.NpcValidation.MAX_LIGHT_LEVEL,
-                net.lunacore.luna_npc.npc.NpcValidation.MIN_LIGHT_LEVEL,
-                entity.traitsSettings().avoidWater(), entity.traitsSettings().avoidLava(),
-                entity.traitsSettings().canSwim() && !entity.traitsSettings().avoidWater(),
-                Math.max(1, net.minecraft.util.Mth.ceil(entity.getBbHeight())),
-                PathWorldView.footprintCells(entity.getBbWidth()),
-                entity.traitsSettings().canTraverseDoors());
-        double offset = world.waypointOffset();
-        BlockPos targetBlock = BlockPos.containing(target.x - offset, target.y, target.z - offset);
-        int goalY = world.snapToGround(targetBlock.getX(), targetBlock.getY(), targetBlock.getZ(), 2, 8);
-        if (goalY == PathWorldView.NO_STEP) {
-            source.sendSuccess(() -> Component.literal(
-                    "debug: goal snap failed - no standable spot near the target column")
-                    .withStyle(ChatFormatting.RED), false);
-            return;
-        }
-        BlockPos start = BlockPos.containing(entity.getX() - offset, entity.getY(), entity.getZ() - offset);
-        BlockPos goal = new BlockPos(targetBlock.getX(), goalY, targetBlock.getZ());
-        source.sendSuccess(() -> Component.literal("debug: uncapped planner comparison "
-                + start.toShortString() + " -> " + goal.toShortString()).withStyle(ChatFormatting.GRAY), false);
-        for (PathfindingType type : PathfindingType.values()) {
-            long startedAt = System.nanoTime();
-            NpcPath path = type.createDiagnosticPlanner().plan(world, start, goal);
-            double milliseconds = (System.nanoTime() - startedAt) / 1.0E6;
-            String status = path == null ? "no path" : path.reachedGoal() ? "full path" : "partial path";
-            ChatFormatting color = path == null ? ChatFormatting.RED
-                    : path.reachedGoal() ? ChatFormatting.GREEN : ChatFormatting.YELLOW;
-            String detail = path == null ? "" : ", " + path.waypoints().size() + " waypoints";
-            String line = String.format(java.util.Locale.ROOT, "  %s: %s%s, %.1f ms",
-                    type.id(), status, detail, milliseconds);
-            source.sendSuccess(() -> Component.literal(line).withStyle(color), false);
-        }
     }
 
     private static int showInfo(CommandContext<CommandSourceStack> context) {

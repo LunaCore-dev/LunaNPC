@@ -2,6 +2,8 @@ package net.lunacore.luna_npc.client.widget;
 
 import java.util.Comparator;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
@@ -37,6 +39,10 @@ public class AccuracyCurveWidget extends AbstractWidget {
     // The disabled palette: the same shapes drawn in muted greys so the graph reads as inert.
     private static final int DISABLED_CURVE = 0xFF6A6A72;
     private static final int DISABLED_BORDER = 0xFF3A3A42;
+    private static final int AXIS_LABEL_COLOR = 0xFF7A7A86;
+    private static final int READOUT_COLOR = 0xFFEDEDF2;
+    private static final int CURSOR_COLOR = 0xFF4A4A58;
+    private static final int DISTANCE_LABEL_STEP = 10;
 
     private final List<NpcAccuracyAnchor> anchors;
     private final Runnable onChanged;
@@ -214,6 +220,10 @@ public class AccuracyCurveWidget extends AbstractWidget {
                 getX() + getWidth(), Math.min(clipBottom, getY() + getHeight()));
         extractTrack(graphics);
         extractGraph(graphics);
+        extractAxisLabels(graphics);
+        if (active && isMouseOver(mouseX, mouseY) && mouseY >= graphTop()) {
+            extractReadout(graphics, mouseX);
+        }
         graphics.disableScissor();
     }
 
@@ -259,6 +269,36 @@ public class AccuracyCurveWidget extends AbstractWidget {
             graphics.outline(x - half, y - half, 2 * half + 1, 2 * half + 1,
                     selected ? SELECTED_OUTLINE : POINT_OUTLINE);
         }
+    }
+
+    private void extractAxisLabels(GuiGraphicsExtractor graphics) {
+        Font font = Minecraft.getInstance().font;
+        for (int percent = 25; percent <= 75; percent += 25) {
+            graphics.text(font, Component.translatable("gui.luna_npc.create_npc.accuracy_graph.percent", percent),
+                    getX() + 3, percentToY(percent) - 8, AXIS_LABEL_COLOR, false);
+        }
+        int labelY = graphTop() + graphHeight() - 9;
+        for (int distance = DISTANCE_LABEL_STEP; distance < MAX_DISTANCE; distance += DISTANCE_LABEL_STEP) {
+            Component label = Component.literal(String.valueOf(distance));
+            graphics.text(font, label, distanceToX(distance) - font.width(label) / 2, labelY, AXIS_LABEL_COLOR,
+                    false);
+        }
+        Component end = Component.translatable("gui.luna_npc.create_npc.accuracy_graph.blocks", MAX_DISTANCE);
+        graphics.text(font, end, getX() + getWidth() - font.width(end) - 3, labelY, AXIS_LABEL_COLOR, false);
+    }
+
+    // A cursor line and the exact accuracy at the hovered distance, since the curve alone shows no numbers.
+    private void extractReadout(GuiGraphicsExtractor graphics, int mouseX) {
+        Font font = Minecraft.getInstance().font;
+        int distance = xToDistance(mouseX);
+        int x = distanceToX(distance);
+        graphics.fill(x, graphTop() + 1, x + 1, graphTop() + graphHeight() - 1, CURSOR_COLOR);
+        int percent = Math.round(NpcProjectileSettings.curveAccuracyAt(anchors, distance));
+        Component readout = Component.translatable("gui.luna_npc.create_npc.anchor_card", distance, percent);
+        int width = font.width(readout);
+        int textX = Math.clamp(x - width / 2, getX() + 3, getX() + getWidth() - width - 3);
+        graphics.fill(textX - 2, graphTop() + 2, textX + width + 2, graphTop() + 13, GRAPH_BACKGROUND);
+        graphics.text(font, readout, textX, graphTop() + 4, READOUT_COLOR, false);
     }
 
     @Override

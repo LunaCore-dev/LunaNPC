@@ -33,6 +33,7 @@ public class WanderController {
     // Nothing safe in range: the condition is tolerated for this long before rescanning.
     private static final int TOLERATED_RESCAN_TICKS = 100;
     private static final int SAFE_WANDER_ATTEMPTS = 12;
+    private static final int SHORE_SEARCH_RANGE = 32;
     // Wandering (and the leave-area tether) stays out for this long after the last combat tick, so the
     // advanced engine's momentary target drops — a boss whose target steps just outside the engagement
     // radius — can't let a stray route slip in and make the NPC walk off mid-fight.
@@ -157,7 +158,7 @@ public class WanderController {
         int minLight = traits.avoidNight() ? traits.avoidNightLevel() : NpcValidation.MIN_LIGHT_LEVEL;
         PathWorldView world = new PathWorldView(entity.level(),
                 entity.movementSettings().avoidedBlocks(), SEEK_MAX_FALL, maxLight, minLight,
-                traits.avoidWater(), traits.avoidLava(),
+                PathWorldView.keepsOutOfWater(traits), traits.avoidLava(),
                 traits.canSwim() && !traits.avoidWater(),
                 Math.max(1, Mth.ceil(entity.getBbHeight())),
                 PathWorldView.footprintCells(entity.getBbWidth()),
@@ -243,7 +244,34 @@ public class WanderController {
             }
             return entity.navigation().moveTo(candidate, false, false);
         }
+        if (dryLand && entity.isInWater()) {
+            BlockPos shore = nearestDryLand(world);
+            // Out of reach of land it swims on instead of floating in place.
+            return entity.navigation().moveTo(shore != null ? Vec3.atBottomCenterOf(shore) : randomPoint(wander),
+                    false, false);
+        }
         return false;
+    }
+
+    // A walker adrift in open water finds no dry wander goal around it, so it swims for the closest shore.
+    private BlockPos nearestDryLand(PathWorldView world) {
+        BlockPos origin = entity.blockPosition();
+        for (int ring = 1; ring <= SHORE_SEARCH_RANGE; ring++) {
+            for (int dx = -ring; dx <= ring; dx++) {
+                for (int dz = -ring; dz <= ring; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) {
+                        continue;
+                    }
+                    BlockPos column = origin.offset(dx, 0, dz);
+                    int y = world.snapToGround(column.getX(), column.getY(), column.getZ(), SEEK_SNAP_UP,
+                            SEEK_SNAP_DOWN);
+                    if (y != PathWorldView.NO_STEP && !isWaterGoal(world, column)) {
+                        return new BlockPos(column.getX(), y, column.getZ());
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     // A wander goal is "wet" when the ground the NPC would stand on there is water — a shallow cell it
@@ -263,7 +291,7 @@ public class WanderController {
         NpcTraitsSettings traits = entity.traitsSettings();
         return new PathWorldView(entity.level(), entity.movementSettings().avoidedBlocks(), SEEK_MAX_FALL,
                 NpcValidation.MAX_LIGHT_LEVEL, NpcValidation.MIN_LIGHT_LEVEL,
-                traits.avoidWater(), traits.avoidLava(), traits.canSwim() && !traits.avoidWater(),
+                PathWorldView.keepsOutOfWater(traits), traits.avoidLava(), traits.canSwim() && !traits.avoidWater(),
                 Math.max(1, Mth.ceil(entity.getBbHeight())),
                 PathWorldView.footprintCells(entity.getBbWidth()),
                 traits.canTraverseDoors());
@@ -276,7 +304,10 @@ public class WanderController {
         // the ring area instead of clustering them at the inner edge.
         double distance = Math.sqrt(Mth.lerp(entity.getRandom().nextDouble(),
                 minDistance * minDistance, (double) wander.radius() * wander.radius()));
-        return entity.position().add(Math.cos(angle) * distance, 0.0, Math.sin(angle) * distance);
+        Vec3 point = entity.position().add(Math.cos(angle) * distance, 0.0, Math.sin(angle) * distance);
+        // A point at the flyer's own height would keep one that starts on the ground skimming it forever.
+        return "air".equals(entity.effectiveMovementType())
+                ? new Vec3(point.x, entity.navigation().preferredFlightY(), point.z) : point;
     }
 
     private int nextDelayTicks(NpcWanderSettings wander) {

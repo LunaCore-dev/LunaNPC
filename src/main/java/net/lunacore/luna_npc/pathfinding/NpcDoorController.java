@@ -39,6 +39,8 @@ final class NpcDoorController {
     // A crossing that somehow can't finish is abandoned after a ceiling so it can never hang the NPC.
     private static final double CROSS_THRESHOLD = 0.8;
     private static final int MAX_CROSSING_TICKS = 60;
+    // A door whose crossing timed out is left alone this long, so the stuck replan can route around it.
+    private static final int ABANDON_TICKS = 200;
     // Extra forward shove while crossing an open door, on top of the walk input, so the NPC slips
     // through even if a griefer flickers the door.
     private static final double PUSH = 0.06;
@@ -67,6 +69,8 @@ final class NpcDoorController {
     private BlockPos closeDoor;
     private int closeTimer;
     private boolean closeArmed;
+    private BlockPos abandonedDoor;
+    private int abandonedTicks;
 
     NpcDoorController(NpcEntity entity) {
         this.entity = entity;
@@ -75,6 +79,9 @@ final class NpcDoorController {
     // Shuts a door the NPC opened, once it has had its second and stepped clear. Ticked every server
     // tick — even after the NPC arrives and stops navigating — so a door is never left hanging open.
     void tickPendingClose() {
+        if (abandonedTicks > 0 && --abandonedTicks == 0) {
+            abandonedDoor = null;
+        }
         if (!closeArmed) {
             return;
         }
@@ -150,7 +157,16 @@ final class NpcDoorController {
             doorPos = null;
             return false;
         }
-        if (!squaredUp(doorPos) || ++crossingTicks > MAX_CROSSING_TICKS) {
+        if (!squaredUp(doorPos)) {
+            reset();
+            return false;
+        }
+        if (++crossingTicks > MAX_CROSSING_TICKS) {
+            abandonedDoor = doorPos;
+            abandonedTicks = ABANDON_TICKS;
+            if (operate) {
+                armClose(doorPos);
+            }
             reset();
             return false;
         }
@@ -251,7 +267,7 @@ final class NpcDoorController {
         if (door == null) {
             door = operableDoorAt(feet);
         }
-        if (door == null || !squaredUp(door)) {
+        if (door == null || door.equals(abandonedDoor) || !squaredUp(door)) {
             return null;
         }
         return door;

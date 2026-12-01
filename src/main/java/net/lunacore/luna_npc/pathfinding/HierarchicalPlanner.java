@@ -48,6 +48,14 @@ public class HierarchicalPlanner implements PathPlanner {
         BlockPos from = start;
         for (int index = 1; index < corridor.size(); index++) {
             NpcPath segment = segmentPlanner.plan(world, from, corridor.get(index));
+            // A corridor cell the fine search cannot reach (the floor of a pit it could drop into but not leave)
+            // makes the whole corridor a trap, so the full search decides instead.
+            if (segment == null || !segment.reachedGoal()) {
+                NpcPath full = AStarPlanner.enhanced().plan(world, start, goal);
+                if (full != null) {
+                    return full;
+                }
+            }
             if (segment == null) {
                 break;
             }

@@ -39,7 +39,9 @@ public enum NpcCombatActionType implements StringRepresentable {
     RUN_COMMAND("run_command"),
     CUSTOM_EVENT("custom_event"),
     WAIT("wait"),
-    END_COMBAT("end_combat");
+    END_COMBAT("end_combat"),
+    IGNORE_TARGET("ignore_target"),
+    GO_TO_PHASE("go_to_phase");
 
     public static final com.mojang.serialization.Codec<NpcCombatActionType> CODEC =
             StringRepresentable.fromEnum(NpcCombatActionType::values);

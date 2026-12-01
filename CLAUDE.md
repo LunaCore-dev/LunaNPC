@@ -89,6 +89,10 @@ The whole public surface is that one package; everything else is internal and fr
 - The test mod `src/testmod` loads only with `runServer` and never ships: `/lunatest
   <setup>|status|clear` builds ready-to-test variants of a feature through the public API alone. For
   every new feature, add a setup covering its variants; an API gap it hits is a parity bug.
+- Nothing is filed as a PR before it is proven to work: first that its trigger fires, then in real
+  scenarios (setups a creator would actually build, not stand-still stubs). NPC movement and combat
+  are proven with `/lunatest track`, which records every NPC's path, target, draws, shots and
+  hits during a fight so a broken behaviour shows at a glance.
 - `pathfinding_debug` / `combat_debug` in `run/config/luna_npc.json` turn on the debug logs.
 - After a build, both the dev server and the client must run the same jar, or players are kicked
   with a `custom_payload` decoder error.

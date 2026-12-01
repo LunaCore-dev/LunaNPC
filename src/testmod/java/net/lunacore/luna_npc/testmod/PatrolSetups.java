@@ -91,7 +91,7 @@ final class PatrolSetups {
         return 2;
     }
 
-    private static void sealEnemyUnderground(ServerLevel level, BlockPos feet) {
+    static void sealEnemyUnderground(ServerLevel level, BlockPos feet) {
         BlockPos.betweenClosed(feet.offset(-1, -1, -1), feet.offset(1, 2, 1))
                 .forEach(pos -> level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState()));
         level.setBlockAndUpdate(feet, Blocks.AIR.defaultBlockState());
@@ -105,7 +105,7 @@ final class PatrolSetups {
     }
 
     // A SIDE x SIDE square on the ground, starting `side` blocks to the right of the source.
-    private static String upsertRoute(ServerLevel level, TestNpcs.Layout layout, String name, int side,
+    static String upsertRoute(ServerLevel level, TestNpcs.Layout layout, String name, int side,
                                       NpcRouteSpeed speed) {
         int[][] corners = {{4, side}, {4, side + SIDE}, {4 + SIDE, side + SIDE}, {4 + SIDE, side}};
         List<NpcRoutePoint> points = new ArrayList<>();

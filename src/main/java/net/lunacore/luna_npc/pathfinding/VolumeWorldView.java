@@ -23,6 +23,9 @@ import net.minecraft.world.level.material.FluidState;
 // fit, so a big NPC never threads a gap it couldn't actually swim through.
 public class VolumeWorldView {
 
+    // Half a player-wide body plus the drift of eased steering off the straight line.
+    private static final double LINE_BODY_HALF_WIDTH = 0.4;
+
     private final Level level;
     private final Set<Block> avoidedBlocks = new HashSet<>();
     // The fluids this mover travels. A water NPC swims water; a lava-dweller swims lava; a flyer
@@ -140,7 +143,7 @@ public class VolumeWorldView {
     // The whole body box (width x height x width) fits: every cell from the feet up through the
     // clearance height and out to the footprint radius is open. The 3D analogue of the ground view's
     // footprint+headroom check, so a big NPC never routes through a pocket too small to hold it.
-    public boolean fits(int x, int y, int z) {
+    private boolean bodyOpen(int x, int y, int z) {
         for (int dy = 0; dy < clearance; dy++) {
             for (int dx = -footprintRadius; dx <= footprintRadius; dx++) {
                 for (int dz = -footprintRadius; dz <= footprintRadius; dz++) {
@@ -150,25 +153,37 @@ public class VolumeWorldView {
                 }
             }
         }
-        // Water too shallow to cover the whole body plus one buffer cell is simply not part of a
-        // swimmer's navigable volume — routes plan around it instead of into it, so the NPC never
-        // wanders into the shallows and floats half out of the water. (snapToOpen still pulls a mover
-        // that starts in shallow water back out to a deep cell, so this never strands it.)
-        return !(swimWater || swimLava) || submergedWithBuffer(x, y, z);
+        return true;
     }
 
-    // The feet cell up through the head plus one buffer cell above are all the mover's fluid: the water
-    // here is at least (height + 1) blocks deep.
+    // Where a mover may rest or aim: the body fits and a swimmer is fully under its fluid, so goals and
+    // smoothed shortcuts never sit in the shallows with the NPC floating half out of the water.
+    public boolean fits(int x, int y, int z) {
+        return bodyOpen(x, y, z) && (!(swimWater || swimLava) || submergedWithBuffer(x, y, z));
+    }
+
+    // Where a mover may pass on its way: a swimmer's feet only need to stay in its fluid, so a shallow
+    // strait with no deep way round is crossed (at the out-of-medium penalty) instead of stranding it.
+    public boolean canPass(int x, int y, int z) {
+        return bodyOpen(x, y, z) && (!(swimWater || swimLava) || isSwimFluid(x, y, z));
+    }
+
+    // The feet cell up through the head are the mover's fluid, and the cell above is fluid too or a
+    // solid ceiling (a tunnel keeps the body just as submerged): the head never breaks the surface.
     private boolean submergedWithBuffer(int x, int y, int z) {
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(x, y, z);
-        for (int dy = 0; dy <= clearance; dy++) {
-            cursor.setY(y + dy);
-            FluidState fluid = level.getFluidState(cursor);
-            if (!((swimWater && fluid.is(FluidTags.WATER)) || (swimLava && fluid.is(FluidTags.LAVA)))) {
+        for (int dy = 0; dy < clearance; dy++) {
+            if (!isSwimFluid(x, y + dy, z)) {
                 return false;
             }
         }
-        return true;
+        BlockPos above = new BlockPos(x, y + clearance, z);
+        return isSwimFluid(x, y + clearance, z)
+                || !level.getBlockState(above).getCollisionShape(level, above).isEmpty();
+    }
+
+    private boolean isSwimFluid(int x, int y, int z) {
+        FluidState fluid = level.getFluidState(new BlockPos(x, y, z));
+        return (swimWater && fluid.is(FluidTags.WATER)) || (swimLava && fluid.is(FluidTags.LAVA));
     }
 
     // Extra cost for a spot where the swimmer's body isn't fully in its fluid — air above the surface,
@@ -198,7 +213,12 @@ public class VolumeWorldView {
     // stand in a solid block or a step above the water) onto a genuinely occupiable cell. Null when
     // nothing within range fits.
     public BlockPos snapToOpen(int x, int y, int z, int radius) {
-        if (fits(x, y, z)) {
+        return snapToOpen(x, y, z, radius, true);
+    }
+
+    // As above; with restful off any cell the body can pass counts (a strike spot at the surface).
+    public BlockPos snapToOpen(int x, int y, int z, int radius, boolean restful) {
+        if (restful ? fits(x, y, z) : canPass(x, y, z)) {
             return new BlockPos(x, y, z);
         }
         for (int r = 1; r <= radius; r++) {
@@ -213,7 +233,7 @@ public class VolumeWorldView {
                         if (Math.max(Math.abs(dx), Math.max(Math.abs(dy), Math.abs(dz))) != r) {
                             continue;
                         }
-                        if (fits(x + dx, y + dy, z + dz)) {
+                        if (restful ? fits(x + dx, y + dy, z + dz) : canPass(x + dx, y + dy, z + dz)) {
                             return new BlockPos(x + dx, y + dy, z + dz);
                         }
                     }
@@ -226,14 +246,29 @@ public class VolumeWorldView {
     // A clear straight line between two cells: the body box fits at every sampled step. Lets the
     // planner string-pull its 6-connected route into smooth diagonal swims.
     public boolean isLineClear(BlockPos from, BlockPos to) {
-        int steps = Math.max(1, (int) Math.ceil(Math.sqrt(from.distSqr(to)) * 2.0));
+        int steps = Math.max(1, (int) Math.ceil(Math.sqrt(from.distSqr(to)) * 4.0));
         for (int i = 0; i <= steps; i++) {
             double t = (double) i / steps;
-            int x = Mth.floor(Mth.lerp(t, from.getX(), to.getX()) + 0.5);
-            int y = Mth.floor(Mth.lerp(t, from.getY(), to.getY()) + 0.5);
-            int z = Mth.floor(Mth.lerp(t, from.getZ(), to.getZ()) + 0.5);
-            if (!fits(x, y, z)) {
+            double x = Mth.lerp(t, from.getX(), to.getX());
+            double height = Mth.lerp(t, from.getY(), to.getY());
+            double z = Mth.lerp(t, from.getZ(), to.getZ());
+            if (!bodyFitsAround(x, height, z)) {
                 return false;
+            }
+        }
+        return true;
+    }
+
+    // Every cell the body overlaps around a point on a line: a diagonal past two blocks touching at their corners
+    // touches both, so it is never taken for clear.
+    private boolean bodyFitsAround(double x, double height, double z) {
+        int y = Mth.floor(height);
+        boolean spansTwoHeights = height - y > 1.0E-3;
+        for (int cellX = Mth.floor(x + 0.5 - LINE_BODY_HALF_WIDTH); cellX <= Mth.floor(x + 0.5 + LINE_BODY_HALF_WIDTH); cellX++) {
+            for (int cellZ = Mth.floor(z + 0.5 - LINE_BODY_HALF_WIDTH); cellZ <= Mth.floor(z + 0.5 + LINE_BODY_HALF_WIDTH); cellZ++) {
+                if (!fits(cellX, y, cellZ) || (spansTwoHeights && !fits(cellX, y + 1, cellZ))) {
+                    return false;
+                }
             }
         }
         return true;

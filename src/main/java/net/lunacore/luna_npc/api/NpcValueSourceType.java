@@ -24,7 +24,8 @@ public enum NpcValueSourceType implements StringRepresentable {
     RANDOM("random"),
     PLAYER_COUNT("player_count"),
     MISSING_HP_PERCENT("missing_hp_percent"),
-    TARGET_IN_LINE_OF_SIGHT("target_in_line_of_sight");
+    TARGET_IN_LINE_OF_SIGHT("target_in_line_of_sight"),
+    TARGET_UNREACHABLE_SECONDS("target_unreachable_seconds");
 
     public static final com.mojang.serialization.Codec<NpcValueSourceType> CODEC =
             StringRepresentable.fromEnum(NpcValueSourceType::values);

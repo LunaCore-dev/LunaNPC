@@ -25,7 +25,8 @@ public enum NpcCombatTriggerType implements StringRepresentable {
     ON_STATUS_APPLIED("on_status_applied"),
     ON_SURROUNDED("on_surrounded"),
     ON_DAMAGE_BURST("on_damage_burst"),
-    ON_ENRAGE_TIMER("on_enrage_timer");
+    ON_ENRAGE_TIMER("on_enrage_timer"),
+    ON_PHASE_ENTERED("on_phase_entered");
 
     public static final com.mojang.serialization.Codec<NpcCombatTriggerType> CODEC =
             StringRepresentable.fromEnum(NpcCombatTriggerType::values);

@@ -88,7 +88,7 @@ public class VolumePlanner {
                 int nx = current.x + step[0];
                 int ny = current.y + step[1];
                 int nz = current.z + step[2];
-                if (!world.fits(nx, ny, nz)) {
+                if (!world.canPass(nx, ny, nz)) {
                     continue;
                 }
                 if (distance(nx, ny, nz, goal)

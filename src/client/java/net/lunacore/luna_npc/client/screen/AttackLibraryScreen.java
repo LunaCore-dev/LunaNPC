@@ -115,10 +115,7 @@ public class AttackLibraryScreen extends LunaScreen {
 
     private NpcCombatAttack withUniqueName(NpcCombatAttack attack, int excludeIndex) {
         String unique = uniqueName(attack.name().isBlank() ? "attack" : attack.name(), excludeIndex);
-        return unique.equals(attack.name()) ? attack : new NpcCombatAttack(unique, attack.kind(),
-                attack.damage(), attack.range(), attack.speedBps(), attack.projectileItemId(), attack.homing(),
-                attack.curve(), attack.projectileCount(), attack.spreadDegrees(), attack.effects(),
-                attack.placement());
+        return unique.equals(attack.name()) ? attack : attack.withName(unique);
     }
 
     private String uniqueName(String base, int excludeIndex) {

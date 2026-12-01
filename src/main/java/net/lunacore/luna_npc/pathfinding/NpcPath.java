@@ -37,6 +37,11 @@ public class NpcPath {
         return waypoints.get(index);
     }
 
+    // The waypoint the NPC left to head for the current one; null before the first is reached.
+    public Vec3 previousWaypoint() {
+        return index > 0 && index <= waypoints.size() ? waypoints.get(index - 1) : null;
+    }
+
     public void advance() {
         index++;
     }

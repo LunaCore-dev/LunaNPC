@@ -32,6 +32,7 @@ final class CombatValueEvaluator {
             case RANDOM -> source.value() + engine.random().nextFloat() * Math.max(0.0F, source.value2() - source.value());
             case PLAYER_COUNT -> engine.playersInEngagement();
             case TARGET_IN_LINE_OF_SIGHT -> target != null && ctx.npc.hasLineOfSight(target) ? 1.0F : 0.0F;
+            case TARGET_UNREACHABLE_SECONDS -> engine.secondsTargetUnreachable();
         };
     }
 
